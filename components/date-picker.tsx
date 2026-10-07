@@ -6,7 +6,6 @@ import { ko } from "date-fns/locale";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CalendarIcon } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 interface Props {
   value: string; // "YYYY-MM-DD"
@@ -21,17 +20,14 @@ export default function DatePicker({ value, onChange, placeholder = "날짜 선�
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        className={cn(
-          "flex h-9 w-full items-center justify-start gap-2 rounded-md border bg-background px-3 text-sm font-normal shadow-xs cursor-pointer hover:bg-accent transition-colors",
-          !value && "text-muted-foreground"
-        )}
+        className="toss-field flex w-full items-center justify-start gap-2.5 text-left cursor-pointer"
       >
-        <CalendarIcon className="h-4 w-4 shrink-0 opacity-50" />
+        <CalendarIcon className="h-[18px] w-[18px] shrink-0 text-stone-500" />
         {selected
           ? format(selected, "yyyy년 M월 d일 (EEE)", { locale: ko })
-          : placeholder}
+          : <span className="text-stone-500">{placeholder}</span>}
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto p-0">
+      <PopoverContent align="start" className="w-auto p-0 rounded-2xl">
         <Calendar
           mode="single"
           selected={selected}

@@ -284,16 +284,86 @@
     color: color-mix(in oklab, white 45%, transparent);
   }
 
-  /* 관리자 화면의 모바일 입력 크기.
-     기본 컨트롤이 32px라 손가락으로 누르기엔 작다. 좁은 화면에서만 40px로 올린다. */
-  @media (max-width: 767px) {
-    .admin-shell [data-slot="input"],
-    .admin-shell [data-slot="textarea"],
-    .admin-shell [data-slot="button"] {
-      min-height: 2.5rem;
+  /* ── 관리자: 토스식 입력칸 ──────────────────────────
+     테두리 대신 옅은 면으로 칸을 보여주고, 손가락 크기(48px)로 키운다.
+     포커스 때만 흰 바탕 + brick 테두리로 떠오른다.
+     .toss 는 관리자 셸과, 포털로 빠지는 관리자 시트에 함께 붙인다. */
+  .toss [data-slot="input"],
+  .toss [data-slot="textarea"],
+  .toss .toss-field {
+    border-color: transparent;
+    background-color: var(--color-parchment);
+    border-radius: 14px;
+    font-size: 15px;
+    padding-inline: 16px;
+    color: var(--color-ink);
+    box-shadow: none;
+  }
+  .toss [data-slot="input"],
+  .toss .toss-field {
+    height: 3rem;
+  }
+  .toss [data-slot="textarea"] {
+    padding-block: 12px;
+    min-height: 5.5rem;
+    line-height: 1.6;
+  }
+  .toss [data-slot="input"]::placeholder,
+  .toss [data-slot="textarea"]::placeholder {
+    color: var(--color-stone-500);
+  }
+  /* 옅은 면 위에 놓인 칸은 흰색으로 뒤집어야 보인다 */
+  .toss .toss-inset [data-slot="input"],
+  .toss .toss-inset [data-slot="textarea"],
+  .toss .toss-inset .toss-field {
+    background-color: white;
+  }
+  .toss [data-slot="input"]:focus-visible,
+  .toss [data-slot="textarea"]:focus-visible {
+    background-color: white;
+    border-color: var(--color-brick);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-brick) 14%, transparent);
+  }
+
+  /* ── 관리자 시트 ──
+     넓은 화면에선 둥근 대화상자, 좁은 화면에선 아래에서 올라오는 시트. */
+  [data-slot="dialog-content"].toss-sheet {
+    border-radius: 24px;
+    padding: 24px;
+    gap: 20px;
+    box-shadow: 0 24px 64px -16px rgba(28, 26, 23, 0.28);
+    --tw-ring-shadow: 0 0 #0000;
+  }
+  .toss-sheet [data-slot="dialog-title"] {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+    line-height: 1.35;
+  }
+  @media (max-width: 639px) {
+    [data-slot="dialog-content"].toss-sheet {
+      top: auto;
+      bottom: 0;
+      left: 0;
+      translate: none;
+      width: 100%;
+      max-width: 100%;
+      max-height: 92dvh;
+      border-radius: 28px 28px 0 0;
+      padding-bottom: calc(20px + env(safe-area-inset-bottom));
     }
-    .admin-shell [data-slot="textarea"] {
-      min-height: 4rem;
+    [data-slot="dialog-content"].toss-sheet[data-open] {
+      --tw-enter-scale: 1;
+      --tw-enter-translate-y: 100%;
+      --tw-duration: 380ms;
+      --tw-ease: var(--ease-drawer);
+    }
+    [data-slot="dialog-content"].toss-sheet[data-closed] {
+      --tw-exit-scale: 1;
+      --tw-exit-translate-y: 100%;
+      --tw-duration: 240ms;
+      --tw-ease: var(--ease-drawer);
     }
   }
 

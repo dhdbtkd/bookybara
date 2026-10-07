@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Download, Loader2 } from "lucide-react";
+import { btn } from "@/components/admin-ui";
 import type { PdfMeeting, PdfReview, PdfQuestion } from "./review-pdf-document";
 
 interface Props {
@@ -82,15 +84,15 @@ export default function PdfDownloadButton({ meetingId, selectedMembers, includeQ
       <button
         onClick={handleGenerate}
         disabled={disabled || loading}
-        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#1C1A17] text-white text-sm font-medium hover:bg-[#8B3A2A] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        className={btn("primary", "lg", "w-full")}
       >
         {loading ? (
-          <><span className="inline-block animate-spin">⟳</span> PDF 생성 중...</>
+          <><Loader2 className="w-5 h-5 animate-spin" /> PDF 만드는 중</>
         ) : (
-          <>PDF 다운로드</>
+          <><Download className="w-5 h-5" /> PDF 내려받기</>
         )}
       </button>
-      {error && <p className="text-xs text-red-500">{error}</p>}
+      {error && <p className="text-[13px] text-brick text-center">{error}</p>}
     </div>
   );
 }

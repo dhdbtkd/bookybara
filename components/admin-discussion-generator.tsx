@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { Sparkles, Eye, EyeOff, ChevronDown, Search, BookOpen, Pencil, Trash2, Check, X, RefreshCw, ShieldCheck } from "lucide-react";
+import { Sparkles, Eye, EyeOff, ChevronRight, Search, BookOpen, Pencil, Trash2, Check, RefreshCw, ShieldCheck, Loader2 } from "lucide-react";
 import { Icon } from "@iconify/react";
-import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, EmptyState, Segmented, Badge, btn, iconBtn, SHEET } from "@/components/admin-ui";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -156,81 +158,38 @@ function DiscussionCard({
   }
 
   return (
-    <div className="bg-white rounded-xl border border-sand p-5">
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <p className="text-[9px] font-bold tracking-widest uppercase text-stone-600 mb-0.5">모임</p>
-          <p className="font-semibold text-sm text-ink">{d.meetings?.title ?? "—"}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className={cn(
-            "text-[10px] font-bold tracking-widest uppercase px-2.5 py-1 rounded-full",
-            d.is_public ? "bg-pine/10 text-pine" : "bg-cream text-stone-600"
-          )}>
-            {d.is_public ? "공개" : "비공개"}
-          </span>
-          <button
-            onClick={() => onTogglePublic(d.id, d.is_public)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-sand hover:bg-parchment tap cursor-pointer text-stone-700"
-          >
-            {d.is_public ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-            {d.is_public ? "비공개로" : "공개로"}
-          </button>
-          <button
-            onClick={() => setConfirmingDelete(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-sand hover:bg-brick/5 hover:border-brick/30 hover:text-brick tap cursor-pointer text-stone-700"
-          >
-            <Trash2 className="w-3 h-3" />
-            삭제
-          </button>
-        </div>
-      </div>
-
-      <ol className="space-y-2">
+    <Card
+      title={d.meetings?.title ?? "—"}
+      action={<Badge tone={d.is_public ? "pine" : "gray"}>{d.is_public ? "공개" : "비공개"}</Badge>}
+    >
+      <ol className="space-y-1 -mx-2 md:-mx-3">
         {qs.map((q, i) => (
-          <li key={i} className="group flex gap-3 text-sm">
-            <span className="text-brick font-bold flex-shrink-0 pt-0.5">{i + 1}.</span>
+          <li key={i} className="group flex gap-3 px-2 md:px-3 py-2.5 rounded-2xl hover:bg-parchment/60">
+            <span className="w-7 h-7 rounded-full bg-brick/10 text-brick text-[13px] font-bold flex items-center justify-center flex-shrink-0 tabular-nums">{i + 1}</span>
             {editingIdx === i ? (
               <div className="flex-1 space-y-2">
-                <textarea
+                <Textarea
                   value={editText}
                   onChange={(e) => setEditText(e.target.value)}
                   rows={3}
                   autoFocus
-                  className="w-full text-sm text-ink border border-brick/40 rounded-lg px-3 py-2 resize-none outline-none focus:ring-1 focus:ring-brick/40 leading-relaxed"
+                  className="resize-none"
+                  aria-label={`${i + 1}번 질문`}
                 />
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => saveEdit(i)}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-ink text-white text-xs font-medium cursor-pointer hover:bg-brick tap"
-                  >
-                    <Check className="w-3 h-3" />저장
-                  </button>
-                  <button
-                    onClick={cancelEdit}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-sand text-xs text-stone-700 cursor-pointer hover:bg-parchment tap"
-                  >
-                    <X className="w-3 h-3" />취소
-                  </button>
+                <div className="flex gap-2 justify-end">
+                  <button onClick={cancelEdit} className={btn("gray", "sm")}>취소</button>
+                  <button onClick={() => saveEdit(i)} className={btn("primary", "sm")}>저장</button>
                 </div>
               </div>
             ) : (
-              <div className="flex-1 flex items-start justify-between gap-2">
-                <span className="leading-relaxed text-stone-700">{q}</span>
-                <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button
-                    onClick={() => startEdit(i)}
-                    className="p-1.5 rounded-md hover:bg-cream text-stone-600 hover:text-stone-700 cursor-pointer tap"
-                    title="수정"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
+              <div className="flex-1 flex items-start justify-between gap-2 min-w-0">
+                <span className="text-[15px] leading-relaxed text-ink pt-0.5">{q}</span>
+                <div className="flex flex-shrink-0 -my-1.5 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
+                  <button onClick={() => startEdit(i)} className={iconBtn("default", "w-9 h-9")} aria-label={`${i + 1}번 질문 수정`}>
+                    <Pencil className="w-4 h-4" />
                   </button>
-                  <button
-                    onClick={() => deleteQuestion(i)}
-                    className="p-1.5 rounded-md hover:bg-red-50 text-stone-400 hover:text-red-400 cursor-pointer tap"
-                    title="삭제"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
+                  <button onClick={() => deleteQuestion(i)} className={iconBtn("danger", "w-9 h-9")} aria-label={`${i + 1}번 질문 삭제`}>
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -238,20 +197,28 @@ function DiscussionCard({
           </li>
         ))}
       </ol>
-      {qs.length === 0 && (
-        <p className="text-xs text-stone-600 text-center py-3">모든 질문이 삭제되었습니다.</p>
-      )}
+      {qs.length === 0 && <EmptyState text="질문을 모두 지웠어요." />}
+
+      <div className="grid grid-cols-2 gap-2 mt-5">
+        <button onClick={() => onTogglePublic(d.id, d.is_public)} className={btn("gray", "md")}>
+          {d.is_public ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          {d.is_public ? "비공개로 돌리기" : "공개하기"}
+        </button>
+        <button onClick={() => setConfirmingDelete(true)} className={btn("danger", "md")}>
+          <Trash2 className="w-4 h-4" /> 전부 삭제
+        </button>
+      </div>
 
       <ConfirmModal
         open={confirmingDelete}
         title="토론 질문을 삭제할까요?"
-        description={`${d.meetings?.title ?? "이 모임"}의 질문 ${qs.length}개가 모두 사라집니다. 되돌릴 수 없습니다.`}
+        description={`${d.meetings?.title ?? "이 모임"}의 질문 ${qs.length}개가 모두 사라져요. 되돌릴 수 없어요.`}
         confirmLabel="삭제"
         destructive
         onConfirm={async () => { await onDelete(d.id); setConfirmingDelete(false); }}
         onCancel={() => setConfirmingDelete(false)}
       />
-    </div>
+    </Card>
   );
 }
 
@@ -511,222 +478,164 @@ export default function AdminDiscussionGenerator({
     !!model;
 
   return (
-    <div className="space-y-6">
-      {/* ── 탭 헤더 ── */}
-      <div className="flex gap-1 bg-cream rounded-lg p-1 w-fit">
-        {([
-          { id: "generate", label: "질문 생성" },
-          { id: "list",     label: `생성 목록 ${discussions.length > 0 ? `(${discussions.length})` : ""}` },
-        ] as const).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={cn(
-              "px-5 py-2 rounded-md text-sm font-medium tap cursor-pointer",
-              tab === t.id ? "bg-white text-ink shadow-sm" : "text-stone-700 hover:text-ink"
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+    <div className="space-y-4">
+      <Segmented
+        layoutId="admin-discussion-tab"
+        value={tab}
+        onChange={setTab}
+        className="bg-white"
+        options={[
+          { value: "generate", label: "질문 만들기" },
+          { value: "list", label: `만든 질문${discussions.length > 0 ? ` ${discussions.length}` : ""}` },
+        ]}
+      />
 
-      {/* ── 생성 탭 ── */}
+      {/* ── 만들기 ── */}
       {tab === "generate" && (
-        <div className="bg-white rounded-xl border border-sand overflow-hidden">
-
-          {/* 1. 모임 선택 */}
-          <div className="p-5 border-b border-cream">
-            <p className="text-[10px] font-bold tracking-[0.15em] uppercase text-stone-600 mb-3">1. 모임 선택</p>
+        <>
+          <Card title="어떤 모임인가요?">
             <button
               type="button"
               onClick={() => { setMeetingSearch(""); setMeetingPickerOpen(true); }}
-              className="w-full flex items-center justify-between border border-sand rounded-lg px-3 py-2.5 text-sm bg-white hover:border-stone-500 tap cursor-pointer text-left"
+              className="toss-field w-full flex items-center justify-between text-left cursor-pointer tap"
             >
               {selectedMeeting ? (
-                <span className="text-ink font-medium truncate">
-                  {format(new Date(selectedMeeting.date), "yyyy.M.d", { locale: ko })} — {selectedMeeting.title}
+                <span className="text-ink font-semibold truncate">
+                  {selectedMeeting.title}
+                  <span className="font-normal text-stone-500 ml-2">{format(new Date(selectedMeeting.date), "M월 d일", { locale: ko })}</span>
                 </span>
               ) : (
-                <span className="text-stone-600">모임을 선택하세요</span>
+                <span className="text-stone-500">모임을 골라주세요</span>
               )}
-              <ChevronDown className="w-4 h-4 text-stone-600 flex-shrink-0 ml-2" />
+              <ChevronRight className="w-5 h-5 text-stone-400 flex-shrink-0 ml-2" />
             </button>
-          </div>
+          </Card>
 
-          {/* 2. 책 선택 (책이 2권 이상일 때만) */}
+          {/* 책이 두 권 이상일 때만 */}
           {selectedMeeting && selectedMeeting.books.length >= 2 && (
-            <div className="p-5 border-b border-cream">
-              <p className="text-[10px] font-bold tracking-[0.15em] uppercase text-stone-600 mb-3">2. 책 선택</p>
+            <Card title="어떤 책으로 만들까요?">
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedBookId(null)}
-                  className={cn(
-                    "flex items-center gap-2 px-3 py-2 rounded-lg border text-sm tap cursor-pointer",
-                    selectedBookId === null
-                      ? "border-ink bg-ink text-white"
-                      : "border-sand bg-white text-stone-700 hover:border-stone-500"
-                  )}
-                >
-                  전체
-                </button>
-                {selectedMeeting.books.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setSelectedBookId(b.id)}
-                    className={cn(
-                      "flex items-center gap-2 px-3 py-2 rounded-lg border text-sm tap cursor-pointer",
-                      selectedBookId === b.id
-                        ? "border-ink bg-ink text-white"
-                        : "border-sand bg-white text-stone-700 hover:border-stone-500"
-                    )}
-                  >
-                    {(b.cover_url_hires ?? b.cover_url) && (
-                      <img
-                        src={b.cover_url_hires ?? b.cover_url!}
-                        alt={b.title}
-                        className="w-5 h-7 object-cover rounded-sm flex-shrink-0"
-                      />
-                    )}
-                    <span className="truncate max-w-[160px]">{b.title}</span>
-                  </button>
-                ))}
+                {[{ id: null as number | null, title: "전체", cover: null as string | null }, ...selectedMeeting.books.map((b) => ({ id: b.id as number | null, title: b.title, cover: b.cover_url_hires ?? b.cover_url ?? null }))].map((b) => {
+                  const on = selectedBookId === b.id;
+                  return (
+                    <button
+                      key={b.id ?? "all"}
+                      type="button"
+                      onClick={() => setSelectedBookId(b.id)}
+                      aria-pressed={on}
+                      className={cn(
+                        "inline-flex items-center gap-2 h-11 rounded-full text-[14px] font-semibold tap cursor-pointer",
+                        b.cover ? "pl-1.5 pr-4" : "px-4",
+                        on ? "bg-brick/10 text-brick ring-1 ring-inset ring-brick/40" : "bg-parchment text-stone-700 hover:bg-sand/60"
+                      )}
+                    >
+                      {b.cover && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={b.cover} alt="" className="w-6 h-8 object-cover rounded-[4px]" />
+                      )}
+                      <span className="truncate max-w-[180px]">{b.title}</span>
+                    </button>
+                  );
+                })}
               </div>
-            </div>
+            </Card>
           )}
 
-          {/* 3. 독후감 선택 */}
-          <div className="p-5 border-b border-cream">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[10px] font-bold tracking-[0.15em] uppercase text-stone-600">
-                {(selectedMeeting?.books?.length ?? 0) >= 2 ? "3." : "2."} 독후감 선택
-              </p>
-              {visibleReviews.length > 0 && (
-                <button type="button" onClick={toggleAll} className="text-xs text-brick hover:underline cursor-pointer tap">
-                  {selectedIds.size === visibleReviews.length ? "전체 해제" : "전체 선택"}
-                </button>
-              )}
-            </div>
-
+          <Card
+            title="어떤 독후감을 참고할까요?"
+            description={meetingId && !loadingReviews && visibleReviews.length > 0 ? `${selectedIds.size}/${visibleReviews.length}편 골랐어요` : undefined}
+            action={visibleReviews.length > 0 && (
+              <button type="button" onClick={toggleAll} className={btn("gray", "sm")}>
+                {selectedIds.size === visibleReviews.length ? "전체 해제" : "전체 선택"}
+              </button>
+            )}
+          >
             {!meetingId ? (
-              <p className="text-xs text-stone-400 py-2">모임을 먼저 선택해주세요.</p>
+              <p className="text-[14px] text-stone-500">모임을 먼저 골라주세요.</p>
             ) : loadingReviews ? (
-              <p className="text-xs text-stone-600 py-2">불러오는 중...</p>
+              <p className="text-[14px] text-stone-500 inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> 불러오는 중</p>
             ) : visibleReviews.length === 0 ? (
-              <p className="text-xs text-stone-600 py-2">
-                {selectedBookId !== null ? "이 책에 해당하는 독후감이 없습니다." : "이 모임에 독후감이 없습니다."} 독후감 없이 진행합니다.
+              <p className="text-[14px] text-stone-500">
+                {selectedBookId !== null ? "이 책에 쓴 독후감이 없어요." : "이 모임에 독후감이 없어요."} 독후감 없이 만들게요.
               </p>
             ) : (
-              <div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
-                  {visibleReviews.map((r) => {
-                    const selected = selectedIds.has(r.id);
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => toggleReview(r.id)}
-                        className={cn(
-                          "flex items-center gap-1.5 px-3 py-2.5 rounded-lg border text-sm tap cursor-pointer truncate",
-                          selected
-                            ? "border-stone-500 text-ink font-semibold"
-                            : "border-sand text-stone-600 font-normal"
-                        )}
-                      >
-                        <span className={cn("flex-shrink-0 w-3.5 h-3.5 rounded-sm border flex items-center justify-center",
-                          selected ? "border-ink bg-ink" : "border-sand"
-                        )}>
-                          {selected && <svg viewBox="0 0 10 8" className="w-2 h-2 text-white fill-none stroke-current stroke-[1.5]"><polyline points="1,4 4,7 9,1"/></svg>}
-                        </span>
-                        {r.author_name}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[11px] text-stone-600 mt-2">{selectedIds.size}/{visibleReviews.length}편 선택됨</p>
+              <div className="flex flex-wrap gap-2">
+                {visibleReviews.map((r) => {
+                  const on = selectedIds.has(r.id);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => toggleReview(r.id)}
+                      aria-pressed={on}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-[14px] font-semibold tap cursor-pointer",
+                        on ? "bg-brick/10 text-brick ring-1 ring-inset ring-brick/40" : "bg-parchment text-stone-500 hover:bg-sand/60"
+                      )}
+                    >
+                      {on && <Check className="w-4 h-4" />}
+                      {r.author_name}
+                    </button>
+                  );
+                })}
               </div>
             )}
-          </div>
+          </Card>
 
-          {/* 4. AI 설정 */}
-          <div className="p-5 border-b border-cream">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[10px] font-bold tracking-[0.15em] uppercase text-stone-600">
-                {(selectedMeeting?.books?.length ?? 0) >= 2 ? "4." : "3."} AI 설정
-              </p>
-              <button
-                type="button"
-                onClick={() => setCurrencyKRW((v) => !v)}
-                className="flex items-center gap-1 text-[10px] font-bold tracking-widest uppercase px-2 py-1 rounded-md border border-sand hover:border-stone-500 tap cursor-pointer text-stone-700"
-              >
-                {currencyKRW ? "₩ KRW" : "$ USD"}
-                {currencyKRW && usdToKrw === null && <span className="text-stone-400 ml-1">로딩중</span>}
-                {currencyKRW && usdToKrw !== null && (
-                  <span className="text-stone-400 ml-1 normal-case font-normal">≈{Math.round(usdToKrw).toLocaleString()}원</span>
-                )}
+          <Card
+            title="어떤 AI로 만들까요?"
+            action={
+              <button type="button" onClick={() => setCurrencyKRW((v) => !v)} className={btn("gray", "sm")}>
+                {currencyKRW ? "원화" : "달러"}
+                {currencyKRW && usdToKrw !== null && <span className="font-normal text-stone-500">≈{Math.round(usdToKrw).toLocaleString()}원</span>}
+                {currencyKRW && usdToKrw === null && <Loader2 className="w-3 h-3 animate-spin" />}
               </button>
-            </div>
+            }
+          >
             <div className="space-y-4">
-              <div className="flex gap-1 bg-cream rounded-lg p-1 w-fit">
-                {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setProvider(p)}
-                    className={cn(
-                      "flex items-center gap-1.5 px-4 py-1.5 rounded-md text-sm font-medium tap cursor-pointer",
-                      provider === p ? "bg-white text-ink shadow-sm" : "text-stone-700 hover:text-ink"
-                    )}
-                  >
-                    <Icon icon={PROVIDERS[p].icon} className="w-3.5 h-3.5" />
-                    {PROVIDERS[p].label}
-                    {!PROVIDERS[p].metered && (
-                      <span className="text-[9px] font-bold tracking-widest uppercase text-brick">구독</span>
-                    )}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                layoutId="admin-discussion-provider"
+                value={provider}
+                onChange={setProvider}
+                options={(Object.keys(PROVIDERS) as Provider[]).map((p) => ({
+                  value: p,
+                  label: (
+                    <>
+                      <Icon icon={PROVIDERS[p].icon} className="w-3.5 h-3.5" />
+                      {PROVIDERS[p].label}
+                      {!PROVIDERS[p].metered && <span className="text-[11px] font-bold text-brick">구독</span>}
+                    </>
+                  ),
+                }))}
+              />
 
               {provider === "claude-oracle" && (
                 <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => loadOracleModels(false)}
-                    disabled={loadingOracle || probing}
-                    className="flex items-center gap-1.5 text-[10px] font-bold tracking-widest uppercase px-2.5 py-1 rounded-md border border-sand hover:border-stone-500 tap cursor-pointer text-stone-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <RefreshCw className={cn("w-3 h-3", loadingOracle && "animate-spin")} />
+                  <button type="button" onClick={() => loadOracleModels(false)} disabled={loadingOracle || probing} className={btn("gray", "sm")}>
+                    <RefreshCw className={cn("w-3.5 h-3.5", loadingOracle && "animate-spin")} />
                     목록 새로고침
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => loadOracleModels(true)}
-                    disabled={loadingOracle || probing}
-                    className="flex items-center gap-1.5 text-[10px] font-bold tracking-widest uppercase px-2.5 py-1 rounded-md border border-sand hover:border-stone-500 tap cursor-pointer text-stone-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <ShieldCheck className={cn("w-3 h-3", probing && "animate-pulse")} />
-                    {probing ? "확인 중" : "사용 가능 확인"}
+                  <button type="button" onClick={() => loadOracleModels(true)} disabled={loadingOracle || probing} className={btn("gray", "sm")}>
+                    <ShieldCheck className={cn("w-3.5 h-3.5", probing && "animate-pulse")} />
+                    {probing ? "확인 중" : "쓸 수 있는지 확인"}
                   </button>
-                  <span className="text-[11px] text-stone-600">
+                  <span className="text-[13px] text-stone-500">
                     {oracleModels
-                      ? `서버가 서빙하는 모델 ${oracleModels.length}개`
+                      ? `서버 모델 ${oracleModels.length}개`
                       : loadingOracle
-                        ? "목록 불러오는 중…"
+                        ? "목록 불러오는 중"
                         : "목록 미조회"}
                   </span>
                 </div>
               )}
 
               {oracleError && provider === "claude-oracle" && (
-                <p className="text-[11px] text-brick bg-brick/5 border border-brick/20 rounded-lg px-3 py-2">
-                  {oracleError} — 아래 폴백 목록으로 계속 생성할 수 있습니다.
+                <p className="text-[13px] text-brick bg-brick/8 rounded-xl px-4 py-3">
+                  {oracleError} · 아래 기본 목록으로 계속 만들 수 있어요.
                 </p>
               )}
 
-              <div className="space-y-1.5">
+              <div className="space-y-2" role="radiogroup" aria-label="모델">
                 {modelOptions.map((m, i) => {
                   const reviewsText = visibleReviews.filter((r) => selectedIds.has(r.id)).map((r) => r.content).join(" ");
                   const cost = estimateCost(reviewsText, m);
@@ -737,69 +646,47 @@ export default function AdminDiscussionGenerator({
                   const heading = m.group && m.group !== modelOptions[i - 1]?.group ? m.group : null;
                   return (
                     <div key={m.value}>
-                      {heading && (
-                        <p className="text-[9px] font-bold tracking-widest uppercase text-stone-600 mt-3 mb-1.5 first:mt-0">
-                          {heading}
-                        </p>
-                      )}
+                      {heading && <p className="text-[13px] font-semibold text-stone-500 mt-4 mb-2 first:mt-0">{heading}</p>}
                       <button
                         type="button"
+                        role="radio"
+                        aria-checked={isSelected}
                         onClick={() => setModel(m.value)}
                         disabled={blocked}
                         title={blocked ? m.reason : undefined}
                         className={cn(
-                          "w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg border text-left tap cursor-pointer",
+                          "w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl text-left tap",
                           blocked
-                            ? "border-sand bg-parchment text-stone-600 cursor-not-allowed"
+                            ? "bg-parchment/60 text-stone-500 cursor-not-allowed"
                             : isSelected
-                              ? "border-ink bg-ink text-white"
-                              : "border-sand bg-white hover:border-stone-500 text-ink"
+                              ? "bg-brick/5 ring-2 ring-inset ring-brick cursor-pointer"
+                              : "bg-parchment hover:bg-sand/50 cursor-pointer"
                         )}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Icon
-                            icon={PROVIDERS[provider].icon}
-                            className={cn("w-4 h-4 flex-shrink-0", isSelected && !blocked ? "text-white/70" : "text-stone-600")}
-                          />
-                          <span className="text-sm font-medium truncate">{m.label}</span>
-                          {m.badge && !blocked && (
-                            <span className={cn(
-                              "text-[9px] font-bold tracking-widest uppercase px-1.5 py-0.5 rounded-full flex-shrink-0",
-                              isSelected ? "bg-white/20 text-white" : "bg-cream text-stone-700"
-                            )}>
-                              {m.badge}
-                            </span>
-                          )}
-                          {m.available === true && (
-                            <Check className="w-3 h-3 flex-shrink-0 text-pine" />
-                          )}
-                          {blocked && (
-                            <span className="text-[9px] font-bold tracking-widest uppercase px-1.5 py-0.5 rounded-full flex-shrink-0 bg-brick/10 text-brick">
-                              사용 불가
-                            </span>
+                        <span className={cn(
+                          "w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center",
+                          isSelected && !blocked ? "bg-brick" : "bg-white ring-1 ring-inset ring-stone-400"
+                        )}>
+                          {isSelected && !blocked && <span className="w-2 h-2 rounded-full bg-white" />}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-[15px] font-semibold text-ink truncate">{m.label}</span>
+                            {m.badge && !blocked && <Badge tone={isSelected ? "brick" : "gray"}>{m.badge}</Badge>}
+                            {m.available === true && <Check className="w-3.5 h-3.5 flex-shrink-0 text-pine" />}
+                            {blocked && <Badge tone="brick">사용 불가</Badge>}
+                          </div>
+                          {PROVIDERS[provider].metered && (
+                            <p className="text-[12px] text-stone-500 tabular-nums mt-0.5">입력 {formatInputPrice(m.inputPrice)}</p>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 flex-shrink-0 ml-3">
-                          <div className="text-right w-[88px]">
-                            {PROVIDERS[provider].metered ? (
-                              <>
-                                <p className={cn("text-[10px] tabular-nums", isSelected ? "text-white/60" : "text-stone-600")}>
-                                  입력 {formatInputPrice(m.inputPrice)}
-                                </p>
-                                <p className={cn("text-[10px] mt-0.5", isSelected ? "text-white/40" : "text-stone-400")}>예상 비용</p>
-                                <p className={cn("text-[11px] font-semibold tabular-nums", isSelected ? "text-white" : "text-brick")}>
-                                  {reviewsText.length > 0 ? `≈ ${formatCost(cost)}` : "—"}
-                                </p>
-                              </>
-                            ) : (
-                              <>
-                                <p className={cn("text-[10px]", isSelected && !blocked ? "text-white/60" : "text-stone-600")}>자체 서버</p>
-                                <p className={cn("text-[10px] mt-0.5", isSelected && !blocked ? "text-white/40" : "text-stone-400")}>추가 비용</p>
-                                <p className={cn("text-[11px] font-semibold", isSelected && !blocked ? "text-white" : "text-brick")}>없음</p>
-                              </>
-                            )}
-                          </div>
-                          {isSelected && !blocked && <div className="w-1.5 h-1.5 rounded-full bg-white flex-shrink-0" />}
+                        <div className="text-right flex-shrink-0">
+                          <p className="text-[11px] text-stone-500">예상 비용</p>
+                          <p className={cn("text-[14px] font-bold tabular-nums", isSelected ? "text-brick" : "text-ink")}>
+                            {PROVIDERS[provider].metered
+                              ? (reviewsText.length > 0 ? `≈ ${formatCost(cost)}` : "–")
+                              : "없음"}
+                          </p>
                         </div>
                       </button>
                     </div>
@@ -807,166 +694,130 @@ export default function AdminDiscussionGenerator({
                 })}
               </div>
 
-              <p className="text-[11px] text-stone-600">
-                API 키는 서버 환경변수({PROVIDERS[provider].env})에서 읽어옵니다.
+              <p className="text-[13px] text-stone-500">
+                API 키는 서버 환경변수({PROVIDERS[provider].env})에서 읽어요.
               </p>
             </div>
-          </div>
+          </Card>
 
-          {/* 액션 버튼 */}
-          {existingCount > 0 && (
-            <div className="px-5 pb-1 flex items-center gap-3 flex-wrap">
-              <span className="text-xs text-stone-700">
-                이 모임에 질문 {existingCount}개가 이미 있습니다.
-              </span>
-              <div className="flex gap-1 bg-cream rounded-lg p-1">
-                {([
-                  { v: "append",  label: "이어붙이기" },
-                  { v: "replace", label: "덮어쓰기" },
-                ] as const).map((o) => (
-                  <button
-                    key={o.v}
-                    type="button"
-                    onClick={() => setMode(o.v)}
-                    className={cn(
-                      "px-3 py-1 rounded-md text-xs font-medium tap cursor-pointer",
-                      mode === o.v ? "bg-white text-ink shadow-sm" : "text-stone-700 hover:text-ink"
-                    )}
-                  >
-                    {o.label}
-                  </button>
-                ))}
-              </div>
-              <span className="text-[11px] text-stone-600">
-                {mode === "append"
-                  ? "기존 질문 뒤에 추가합니다. 중복은 자동으로 걸러집니다."
-                  : "기존 질문을 버리고 새로 만든 질문으로 교체합니다."}
-              </span>
-            </div>
-          )}
-
-          <div className="p-5 flex items-center gap-3">
-            <Button
-              onClick={generate}
-              disabled={generating || !canGenerate}
-              className="bg-ink hover:bg-brick tap cursor-pointer gap-1.5"
-            >
-              <Sparkles className="w-4 h-4" />
-              {generating ? "생성 중..." : existingCount > 0 ? (mode === "append" ? "질문 이어붙이기" : "질문 덮어쓰기") : "AI 질문 생성"}
-            </Button>
-            <button
-              type="button"
-              onClick={() => setPreviewOpen(true)}
-              disabled={!canGenerate}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm border border-sand rounded-lg text-stone-700 hover:border-stone-500 hover:text-ink disabled:opacity-30 disabled:cursor-not-allowed tap cursor-pointer"
-            >
-              <Eye className="w-4 h-4" />
-              프롬프트 미리보기
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── 목록 탭 ── */}
-      {tab === "list" && (
-        <div className="space-y-3">
-          {discussions.map((d) => (
-            <DiscussionCard key={d.id} d={d} onTogglePublic={togglePublic} onSaveQuestions={saveQuestions} onDelete={deleteDiscussion} />
-          ))}
-          {discussions.length === 0 && (
-            <div className="bg-white/60 rounded-xl border border-dashed border-stone-400 px-6 py-8 text-center">
-              <p className="text-sm text-stone-600">생성된 토론 질문이 없습니다.</p>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── 모임 선택 모달 ── */}
-      <Dialog open={meetingPickerOpen} onOpenChange={setMeetingPickerOpen}>
-        <DialogContent className="sm:max-w-none w-[min(1200px,95vw)] max-h-[88vh] flex flex-col p-0 gap-0">
-          <DialogHeader className="px-8 pt-7 pb-4 border-b border-cream">
-            <DialogTitle className="text-xl font-bold">모임 선택</DialogTitle>
-          </DialogHeader>
-          <div className="px-8 py-4 border-b border-cream">
-            <div className="relative">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-600 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="모임명, 도서명, 날짜로 검색..."
-                value={meetingSearch}
-                onChange={(e) => setMeetingSearch(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 text-sm border border-sand rounded-xl focus:outline-none focus:border-ink focus:ring-2 focus:ring-brick/25 bg-white"
-                autoFocus
-              />
-            </div>
-          </div>
-          <div className="flex-1 overflow-y-auto min-h-0 p-6">
-            {filteredMeetings.length === 0 ? (
-              <p className="text-sm text-stone-600 text-center py-12">검색 결과가 없습니다.</p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {filteredMeetings.map((m) => {
-                  const firstBook = m.books[0] ?? null;
-                  const isSelected = meetingId === String(m.id);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => { setMeetingId(String(m.id)); setMeetingPickerOpen(false); }}
-                      className={cn(
-                        "flex items-center gap-4 px-5 py-4 rounded-xl text-left tap cursor-pointer border",
-                        isSelected
-                          ? "bg-cream border-stone-400"
-                          : "bg-white border-cream hover:bg-parchment hover:border-sand"
-                      )}
-                    >
-                      <div className="flex-shrink-0 w-[44px] h-[62px] bg-sand overflow-hidden rounded shadow-sm">
-                        {(firstBook?.cover_url_hires ?? firstBook?.cover_url) ? (
-                          <img src={firstBook!.cover_url_hires ?? firstBook!.cover_url!} alt={firstBook!.title} className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <BookOpen className="w-4 h-4 text-stone-400" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] text-stone-600 mb-0.5">
-                          {format(new Date(m.date), "yyyy년 M월 d일", { locale: ko })}
-                        </p>
-                        <p className="text-sm font-semibold text-ink truncate">{m.title}</p>
-                        {m.books.length > 0 && (
-                          <p className="text-xs text-stone-600 truncate mt-0.5">{m.books.map((b) => b.title).join(", ")}</p>
-                        )}
-                      </div>
-                      {isSelected && <div className="w-2 h-2 rounded-full bg-brick flex-shrink-0" />}
-                    </button>
-                  );
-                })}
+          <Card>
+            {existingCount > 0 && (
+              <div className="mb-5 space-y-3">
+                <p className="text-[15px] text-ink">
+                  이 모임에는 질문 <span className="font-bold text-brick">{existingCount}개</span>가 이미 있어요.
+                </p>
+                <Segmented
+                  layoutId="admin-discussion-mode"
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    { value: "append", label: "뒤에 이어붙이기" },
+                    { value: "replace", label: "새로 덮어쓰기" },
+                  ]}
+                />
+                <p className="text-[13px] text-stone-500">
+                  {mode === "append"
+                    ? "기존 질문 뒤에 붙이고, 겹치는 질문은 알아서 걸러요."
+                    : "기존 질문을 버리고 새로 만든 질문으로 바꿔요."}
+                </p>
               </div>
             )}
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_2fr] gap-2">
+              <button type="button" onClick={() => setPreviewOpen(true)} disabled={!canGenerate} className={btn("gray", "lg")}>
+                <Eye className="w-5 h-5" /> 프롬프트 보기
+              </button>
+              <button type="button" onClick={generate} disabled={generating || !canGenerate} className={btn("primary", "lg")}>
+                {generating ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />}
+                {generating ? "만드는 중" : existingCount > 0 ? (mode === "append" ? "질문 이어붙이기" : "질문 덮어쓰기") : "질문 만들기"}
+              </button>
+            </div>
+          </Card>
+        </>
+      )}
+
+      {/* ── 만든 질문 ── */}
+      {tab === "list" && (
+        discussions.length === 0 ? (
+          <Card><EmptyState icon={<Sparkles className="w-6 h-6" />} text="아직 만든 토론 질문이 없어요." /></Card>
+        ) : (
+          discussions.map((d) => (
+            <DiscussionCard key={d.id} d={d} onTogglePublic={togglePublic} onSaveQuestions={saveQuestions} onDelete={deleteDiscussion} />
+          ))
+        )
+      )}
+
+      {/* ── 모임 고르기 ── */}
+      <Dialog open={meetingPickerOpen} onOpenChange={setMeetingPickerOpen}>
+        <DialogContent className={cn(SHEET, "sm:max-w-2xl max-h-[88vh] flex flex-col")}>
+          <DialogHeader>
+            <DialogTitle>어떤 모임인가요?</DialogTitle>
+          </DialogHeader>
+          <div className="relative">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-500 pointer-events-none" />
+            <Input
+              placeholder="모임, 책 제목, 날짜로 검색"
+              value={meetingSearch}
+              onChange={(e) => setMeetingSearch(e.target.value)}
+              className="!pl-12"
+              autoFocus
+            />
           </div>
-          <div className="px-8 py-4 border-t border-cream flex justify-between items-center">
-            <span className="text-xs text-stone-600">전체 {meetings.length}개 모임 · 날짜 최신순</span>
-            <button onClick={() => setMeetingPickerOpen(false)} className="text-sm text-stone-700 hover:text-ink cursor-pointer tap">닫기</button>
+          <div className="flex-1 overflow-y-auto min-h-0 -mx-2">
+            {filteredMeetings.length === 0 ? (
+              <EmptyState text="검색 결과가 없어요." />
+            ) : (
+              filteredMeetings.map((m) => {
+                const firstBook = m.books[0] ?? null;
+                const isSelected = meetingId === String(m.id);
+                const cover = firstBook?.cover_url_hires ?? firstBook?.cover_url ?? null;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => { setMeetingId(String(m.id)); setMeetingPickerOpen(false); }}
+                    aria-pressed={isSelected}
+                    className={cn(
+                      "w-full flex items-center gap-3.5 px-2 py-2.5 rounded-2xl text-left tap cursor-pointer",
+                      isSelected ? "bg-brick/8" : "hover:bg-parchment/70"
+                    )}
+                  >
+                    <div className="flex-shrink-0 w-11 h-16 bg-parchment overflow-hidden rounded-lg shadow-[0_1px_4px_rgba(28,26,23,0.12)]">
+                      {cover ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={cover} alt={firstBook!.title} className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center"><BookOpen className="w-4 h-4 text-stone-400" /></div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className={cn("text-[16px] font-semibold truncate", isSelected ? "text-brick" : "text-ink")}>{m.title}</p>
+                      <p className="text-[13px] text-stone-500 truncate mt-0.5">
+                        {format(new Date(m.date), "yyyy년 M월 d일", { locale: ko })}
+                        {m.books.length > 0 && ` · ${m.books.map((b) => b.title).join(", ")}`}
+                      </p>
+                    </div>
+                    {isSelected && <Check className="w-5 h-5 text-brick flex-shrink-0" strokeWidth={2.5} />}
+                  </button>
+                );
+              })
+            )}
           </div>
+          <p className="text-[13px] text-stone-500 text-center">모임 {meetings.length}개 · 최근 날짜 순</p>
         </DialogContent>
       </Dialog>
 
-      {/* ── 프롬프트 미리보기 모달 ── */}
+      {/* ── 프롬프트 미리보기 ── */}
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-        <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col">
+        <DialogContent className={cn(SHEET, "sm:max-w-2xl max-h-[85vh] flex flex-col")}>
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">프롬프트 미리보기</DialogTitle>
+            <DialogTitle>AI에게 이렇게 보내요</DialogTitle>
           </DialogHeader>
           <div className="flex-1 overflow-y-auto min-h-0">
-            <pre className="text-xs text-ink whitespace-pre-wrap leading-relaxed bg-parchment rounded-lg p-4 border border-sand">
-              {promptPreview || "모임을 선택하면 프롬프트를 미리볼 수 있습니다."}
+            <pre className="text-[13px] text-ink whitespace-pre-wrap leading-relaxed bg-parchment rounded-2xl p-4 font-sans">
+              {promptPreview || "모임을 고르면 프롬프트를 미리 볼 수 있어요."}
             </pre>
           </div>
-          <div className="pt-3 border-t border-cream flex justify-between items-center text-xs text-stone-600">
-            <span>{PROVIDERS[provider].label} · {model} · 독후감 {selectedIds.size}편 포함</span>
-            <button onClick={() => setPreviewOpen(false)} className="text-stone-700 hover:text-ink cursor-pointer tap">닫기</button>
-          </div>
+          <p className="text-[13px] text-stone-500">{PROVIDERS[provider].label} · {model} · 독후감 {selectedIds.size}편</p>
         </DialogContent>
       </Dialog>
     </div>

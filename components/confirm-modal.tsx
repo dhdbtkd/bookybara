@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { Loader2 } from "lucide-react";
+import { btn } from "@/components/admin-ui";
 
 interface Props {
   open: boolean;
@@ -39,27 +40,21 @@ export default function ConfirmModal({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !loading) onCancel(); }}>
-      <DialogContent className="max-w-sm sm:max-w-sm">
+      <DialogContent showCloseButton={false} className="toss max-w-[340px] sm:max-w-[340px] rounded-[24px] p-6 gap-0 ring-0 shadow-[0_24px_64px_-16px_rgba(28,26,23,0.28)]">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="text-[20px] font-bold text-ink leading-snug tracking-tight">{title}</DialogTitle>
         </DialogHeader>
         {description && (
-          <p className="text-sm text-neutral-500">{description}</p>
+          <p className="text-[15px] text-stone-600 leading-relaxed mt-2">{description}</p>
         )}
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={onCancel} disabled={loading} className="cursor-pointer">
+        <div className="grid grid-cols-2 gap-2 mt-6">
+          <button type="button" onClick={onCancel} disabled={loading} className={btn("gray", "md")}>
             {cancelLabel}
-          </Button>
-          <Button
-            onClick={handleConfirm}
-            disabled={loading}
-            className={`cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed ${destructive ? "bg-red-600 hover:bg-red-700 text-white" : "bg-[#1C1A17] hover:bg-[#8B3A2A] text-white"}`}
-          >
-            {loading && (
-              <span className="w-3.5 h-3.5 mr-1.5 inline-block animate-spin rounded-full border-2 border-white border-t-transparent" />
-            )}
-            {loading ? "처리 중..." : confirmLabel}
-          </Button>
+          </button>
+          <button type="button" onClick={handleConfirm} disabled={loading} className={btn(destructive ? "primary" : "dark", "md")}>
+            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+            {loading ? "처리 중" : confirmLabel}
+          </button>
         </div>
       </DialogContent>
     </Dialog>

@@ -3,10 +3,9 @@
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { btn } from "@/components/admin-ui";
 import { toast } from "sonner";
 
 const ERRORS: Record<string, string> = {
@@ -59,77 +58,75 @@ export default function AdminLogin({ signedInAs }: { signedInAs?: string | null 
   }
 
   return (
-    <div className="max-w-sm mx-auto mt-16">
-      <Card>
-        <CardHeader>
-          <CardTitle>관리자 로그인</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
+    <div className="toss w-full max-w-[400px] mx-auto mt-10 md:mt-20">
+      <div className="bg-white rounded-[28px] px-6 py-8 md:px-8 md:py-10">
+        <p className="text-[14px] font-semibold text-stone-500">책피바라</p>
+        <h1 className="text-[26px] font-bold text-ink tracking-tight leading-snug mt-1">
+          관리자 계정으로<br />로그인해주세요
+        </h1>
+
+        <div className="mt-8 space-y-3">
           {error && (
-            <p className="text-xs text-brick bg-brick/10 border border-brick/20 rounded-lg px-3 py-2">
-              {ERRORS[error] ?? "로그인 중 문제가 생겼습니다."}
+            <p className="text-[14px] text-brick bg-brick/8 rounded-2xl px-4 py-3 leading-relaxed">
+              {ERRORS[error] ?? "로그인 중 문제가 생겼어요."}
             </p>
           )}
 
           {/* 관리자 목록에 없는 계정으로 들어온 경우 — 왜 막혔는지 알려준다 */}
           {signedInAs && (
-            <div className="text-xs text-stone-700 bg-parchment border border-sand rounded-lg px-3 py-2 space-y-2">
+            <div className="text-[14px] text-stone-700 bg-parchment rounded-2xl px-4 py-3.5 leading-relaxed">
               <p>
-                <span className="font-semibold text-ink">{signedInAs}</span> 으로 로그인했지만
-                관리자 계정이 아닙니다.
+                <span className="font-semibold text-ink">{signedInAs}</span> 계정은 관리자가 아니에요.
               </p>
-              <button onClick={handleSignOut} className="underline underline-offset-2 cursor-pointer tap">
+              <button onClick={handleSignOut} className="mt-1.5 font-semibold text-brick cursor-pointer tap">
                 다른 계정으로 로그인
               </button>
             </div>
           )}
 
-          <Button
+          <button
             type="button"
-            variant="outline"
             onClick={handleGoogle}
             disabled={googleLoading}
-            className="w-full h-11 gap-2 cursor-pointer tap"
+            className={btn("gray", "lg", "w-full bg-white ring-1 ring-inset ring-sand hover:bg-parchment text-ink")}
           >
-            <GoogleMark />
-            {googleLoading ? "구글로 이동 중..." : "구글로 로그인"}
-          </Button>
+            {googleLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <GoogleMark />}
+            {googleLoading ? "구글로 이동하는 중" : "구글로 계속하기"}
+          </button>
 
           {showPassword ? (
-            <form onSubmit={handleLogin} className="space-y-3 pt-1">
-              <div className="space-y-2">
-                <Label htmlFor="password" className="text-xs text-stone-700">비밀번호</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="비밀번호 입력"
-                  autoFocus
-                />
-              </div>
-              <Button type="submit" className="w-full cursor-pointer tap" disabled={loading}>
-                {loading ? "확인 중..." : "비밀번호로 로그인"}
-              </Button>
+            <form onSubmit={handleLogin} className="space-y-3 pt-3">
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="비밀번호"
+                aria-label="비밀번호"
+                autoFocus
+              />
+              <button type="submit" className={btn("primary", "lg", "w-full")} disabled={loading || !password}>
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "로그인"}
+              </button>
             </form>
           ) : (
             <button
               type="button"
               onClick={() => setShowPassword(true)}
-              className="w-full text-center text-xs text-stone-600 hover:text-ink cursor-pointer tap"
+              className="w-full h-11 text-center text-[14px] font-medium text-stone-500 hover:text-ink cursor-pointer tap"
             >
               비밀번호로 로그인
             </button>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }
 
 function GoogleMark() {
   return (
-    <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden>
+    <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden>
       <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z" />
       <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.1-4 1.1-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24z" />
       <path fill="#FBBC05" d="M5.4 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.4a12 12 0 0 0 0 10.8l4-3.1z" />

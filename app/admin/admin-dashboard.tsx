@@ -3,9 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import AdminDiscussionGenerator from "@/components/admin-discussion-generator";
@@ -13,18 +11,19 @@ import MemberMultiSelect from "@/components/member-multi-select";
 import DatePicker from "@/components/date-picker";
 import CategorySelect from "@/components/category-select";
 import ConfirmModal from "@/components/confirm-modal";
-import Skeleton from "react-loading-skeleton";
+import { PageHeader, Card, Field, EmptyState, Segmented, Switch, Badge, btn, iconBtn, SHEET } from "@/components/admin-ui";
+import Skeleton, { SkeletonTheme } from "react-loading-skeleton";
 import "react-loading-skeleton/dist/skeleton.css";
 import {
-  LayoutDashboard, CalendarDays, BookOpen, Users, BookMarked,
-  FileText, Megaphone, Sparkles, LogOut, Plus, Trash2,
-  ChevronDown, ChevronUp, BookCopy, Eye, EyeOff, Check, Search, CheckCircle2, Loader2, X,
-  GripVertical, Shuffle, Pencil,
+  Home, CalendarDays, BookOpen, Users, BookMarked,
+  FileText, FileDown, Megaphone, Sparkles, LogOut, Plus, Trash2,
+  ChevronDown, ChevronUp, ChevronRight, BookCopy, Check, Search, CheckCircle2, Loader2, X,
+  GripVertical, Shuffle, Pencil, LayoutGrid, Tags,
 } from "lucide-react";
 import PdfDownloadButton from "@/components/pdf/pdf-download-button";
 import { AnimatePresence, Reorder, motion, useDragControls, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
-import { format } from "date-fns";
+import { differenceInCalendarDays, format } from "date-fns";
 import { ko } from "date-fns/locale";
 
 type Book = { id: number; title: string; author: string; cover_url: string | null; cover_url_hires: string | null; description: string | null; category_id: number | null };
@@ -42,22 +41,34 @@ type Review = {
   meetings: { title: string; date: string; location: string | null } | null;
 };
 type Announcement = { id: number; title: string; content: string; is_pinned: boolean };
-type Candidate = { id: number; title: string; author: string; proposed_by: string; status: string; cover_url: string | null; cover_url_hires: string | null };
+type Candidate = { id: number; title: string; author: string; proposed_by: string; status: string; cover_url: string | null; cover_url_hires: string | null; notes: string | null; description: string | null };
 type Discussion = { id: number; questions: string; is_public: boolean; meeting_id: number | null; meetings: { title: string } | null };
 
 const MENU = [
-  { id: "dashboard", label: "대시보드", icon: LayoutDashboard },
-  { id: "meetings", label: "모임 관리", icon: CalendarDays },
-  { id: "books", label: "도서 관리", icon: BookOpen },
-  { id: "members", label: "멤버 관리", icon: Users },
+  { id: "dashboard", label: "홈", icon: Home },
+  { id: "meetings", label: "모임", icon: CalendarDays },
+  { id: "books", label: "도서", icon: BookOpen },
+  { id: "members", label: "멤버", icon: Users },
   { id: "candidates", label: "도서 후보", icon: BookMarked },
   { id: "reviews", label: "독후감", icon: FileText },
-  { id: "announcements", label: "공지사항", icon: Megaphone },
+  { id: "announcements", label: "공지", icon: Megaphone },
   { id: "discussion", label: "토론 질문 AI", icon: Sparkles },
-  { id: "pdf", label: "PDF 생성", icon: FileText },
+  { id: "pdf", label: "PDF 만들기", icon: FileDown },
 ] as const;
 
 type SectionId = (typeof MENU)[number]["id"];
+
+type SourceKey = "kakao" | "naver" | "google";
+type CoverKey = SourceKey | "kyobo";
+type BookSources = {
+  kakao: { thumbnail: string | null; description: string | null };
+  naver: { hiresUrl: string | null; description: string | null } | null;
+  naverKeyMissing: boolean;
+  naverError?: string;
+  google: { hiresUrl: string | null; description: string | null } | null;
+  kyobo: { hiresUrl: string | null } | null;
+};
+type SearchHit = { title: string; authors: string[]; thumbnail: string | null; description: string | null; isbn: string };
 
 function useDebouncedCallback<T extends unknown[]>(
   callback: (...args: T) => void,
@@ -110,15 +121,6 @@ export default function AdminDashboard() {
   function openConfirm(title: string, description: string, onConfirm: () => void) {
     setConfirmModal({ title, description, onConfirm });
   }
-  type SourceKey = "kakao" | "naver" | "google";
-  type BookSources = {
-    kakao: { thumbnail: string | null; description: string | null };
-    naver: { hiresUrl: string | null; description: string | null } | null;
-    naverKeyMissing: boolean;
-    naverError?: string;
-    google: { hiresUrl: string | null; description: string | null } | null;
-    kyobo: { hiresUrl: string | null } | null;
-  };
   const [bookSources, setBookSources] = useState<BookSources | null>(null);
   const [selectedCoverSource, setSelectedCoverSource] = useState<SourceKey | "kyobo">("kakao");
   const [selectedDescSource, setSelectedDescSource] = useState<SourceKey>("kakao");
@@ -347,6 +349,8 @@ export default function AdminDashboard() {
 
   // ── Candidates ──
   const [candidateModalOpen, setCandidateModalOpen] = useState(false);
+  // null 이면 새로 등록, 숫자면 그 후보를 고친다. 같은 시트를 같이 쓴다.
+  const [editingCandidateId, setEditingCandidateId] = useState<number | null>(null);
   const [candidateForm, setCandidateForm] = useState({ title: "", author: "", proposed_by: "", notes: "", cover_url: "", cover_url_hires: "", description: "" });
   const [candidateSearch, setCandidateSearch] = useState("");
   const [candidateSearchResults, setCandidateSearchResults] = useState<{ title: string; authors: string[]; thumbnail: string | null; description: string | null; isbn: string }[]>([]);
@@ -419,22 +423,48 @@ export default function AdminDashboard() {
     finally { setCandidateDetailFetching(false); }
   }
 
+  function openCandidateEdit(c: Candidate) {
+    setEditingCandidateId(c.id);
+    setCandidateForm({
+      title: c.title, author: c.author, proposed_by: c.proposed_by, notes: c.notes ?? "",
+      cover_url: c.cover_url ?? "", cover_url_hires: c.cover_url_hires ?? "", description: c.description ?? "",
+    });
+    setCandidateModalOpen(true);
+  }
+
   async function addCandidate(e: React.FormEvent) {
     e.preventDefault();
     if (!candidateForm.title.trim() || !candidateForm.author.trim() || !candidateForm.proposed_by.trim()) {
       toast.error("제목, 저자, 제안자는 필수입니다."); return;
     }
-    const res = await fetch("/api/candidates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(candidateForm) });
+    const editing = editingCandidateId !== null;
+    // PATCH 는 받은 값을 그대로 쓴다. 등록(POST)과 똑같이 다듬어서 보낸다.
+    const body = editing
+      ? Object.fromEntries(Object.entries(candidateForm).map(([k, v]) => [k, v.trim() || null]))
+      : candidateForm;
+    const res = await fetch(editing ? `/api/candidates/${editingCandidateId}` : "/api/candidates", {
+      method: editing ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
     if (res.ok) {
-      toast.success("후보 도서 등록 완료");
+      toast.success(editing ? "후보 도서를 고쳤어요" : "후보 도서 등록 완료");
       setCandidateModalOpen(false);
-      setCandidateForm({ title: "", author: "", proposed_by: "", notes: "", cover_url: "", cover_url_hires: "", description: "" });
-      setCandidateSearch(""); setCandidateSearchResults([]); setCandidateSearchOpen(false);
-      setCandidateSources(null); setCandidateCoverSource("kakao"); setCandidateDescSource("kakao");
+      resetCandidateModal();
       loadAll();
     } else {
       const { error } = await res.json(); toast.error(error ?? "오류가 발생했습니다.");
     }
+  }
+
+  function deleteCandidate(id: number) {
+    openConfirm("후보 삭제", "이 후보 도서를 목록에서 지울까요?", async () => {
+      await fetch(`/api/candidates/${id}`, { method: "DELETE" });
+      toast.success("삭제 완료");
+      setCandidateModalOpen(false);
+      resetCandidateModal();
+      loadAll();
+    });
   }
 
   async function updateCandidateStatus(id: number, status: string) {
@@ -480,9 +510,76 @@ export default function AdminDashboard() {
   const today = new Date().toISOString().split("T")[0];
   const upcomingMeetings = meetings.filter((m) => m.date >= today);
   const selectedNewMeetingBooks = books.filter((b) => meetingForm.book_ids.includes(b.id));
+  const nextMeeting = [...upcomingMeetings].sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
+  const [candidateFilter, setCandidateFilter] = useState<"all" | "pending" | "selected" | "rejected">("all");
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  function resetBookModal() {
+    setBookForm({ title: "", author: "", cover_url: "", cover_url_hires: "", description: "", category_id: "", isbn: "" });
+    setBookSearch(""); setBookSearchResults([]); setBookSearchOpen(false);
+    setBookSources(null); setSelectedCoverSource("kakao"); setSelectedDescSource("kakao");
+  }
+  function resetCandidateModal() {
+    setEditingCandidateId(null);
+    setCandidateForm({ title: "", author: "", proposed_by: "", notes: "", cover_url: "", cover_url_hires: "", description: "" });
+    setCandidateSearch(""); setCandidateSearchResults([]); setCandidateSearchOpen(false);
+    setCandidateSources(null); setCandidateCoverSource("kakao"); setCandidateDescSource("kakao");
+  }
+
+  // 독후감 한 줄. 컴포넌트로 감싸면 렌더마다 새 타입이 되어 편집 중인 칸이 포커스를 잃는다.
+  function reviewRow(r: Review) {
+    const isEditing = editingReview?.id === r.id;
+    if (isEditing) {
+      return (
+        <div key={r.id} className="toss-inset rounded-2xl bg-parchment p-4 space-y-3">
+          <Input
+            className="sm:max-w-56"
+            value={editingReview!.author_name}
+            onChange={(e) => setEditingReview((p) => p && ({ ...p, author_name: e.target.value }))}
+            placeholder="작성자"
+            aria-label="작성자"
+          />
+          <Textarea
+            rows={5}
+            className="resize-none"
+            value={editingReview!.content}
+            onChange={(e) => setEditingReview((p) => p && ({ ...p, content: e.target.value }))}
+            aria-label="독후감 내용"
+          />
+          <div className="flex gap-2 justify-end">
+            <button type="button" onClick={() => setEditingReview(null)} className={btn("gray", "sm", "bg-white")}>취소</button>
+            <button type="button" onClick={saveReview} className={btn("primary", "sm")}>저장</button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div key={r.id} className="flex items-start gap-3 px-2 md:px-3 py-3.5 rounded-2xl hover:bg-parchment/60">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[15px] font-semibold text-ink">{r.author_name}</span>
+            {r.books && <span className="text-[13px] text-stone-500 truncate">{r.books.title}</span>}
+          </div>
+          <p className="text-[14px] text-stone-600 line-clamp-2 leading-relaxed mt-1">{r.content}</p>
+        </div>
+        <div className="flex flex-shrink-0 -mr-1">
+          <button
+            onClick={() => setEditingReview({ id: r.id, author_name: r.author_name, content: r.content })}
+            className={iconBtn()}
+            aria-label="독후감 수정"
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+          <button onClick={() => deleteReview(r.id)} className={iconBtn("danger")} aria-label="독후감 삭제">
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <>
+    <SkeletonTheme baseColor="#F0EAE0" highlightColor="#F8F4EF">
     <ConfirmModal
       open={!!confirmModal}
       title={confirmModal?.title ?? ""}
@@ -494,863 +591,629 @@ export default function AdminDashboard() {
     />
     {/* 뷰포트 전체 너비로 탈출 (max-w-4xl 컨테이너 이탈) */}
     <div
-      className="admin-shell flex items-start -mt-4 md:-mt-8"
+      className="admin-shell toss flex items-start -mt-4 md:-mt-8"
       style={{ width: "100vw", marginLeft: "calc(50% - 50vw)", minHeight: "calc(100vh - 3.5rem)" }}
     >
       {/* ── Sidebar ── */}
-      <aside className="hidden md:flex w-52 bg-ink sticky top-14 h-[calc(100vh-3.5rem)] flex-col flex-shrink-0">
-        <div className="px-5 py-5 border-b border-white/10">
-          <p className="eyebrow eyebrow-invert mb-1">독서모임</p>
-          <p className="text-white text-lg" style={{ fontFamily: "var(--font-playfair)", fontStyle: "italic" }}>
-            관리자
-          </p>
+      <aside className="hidden md:flex w-60 sticky top-14 h-[calc(100vh-3.5rem)] flex-col flex-shrink-0 bg-white/75 backdrop-blur-xl border-r border-sand/70">
+        <div className="px-6 pt-7 pb-6">
+          <p className="text-[13px] font-semibold text-stone-500">책피바라</p>
+          <p className="text-[20px] font-bold text-ink tracking-tight mt-0.5">관리자</p>
         </div>
 
-        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
+        <nav className="flex-1 px-3 space-y-0.5 overflow-y-auto">
           {MENU.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => handleSetActive(id)}
               aria-current={active === id ? "page" : undefined}
               className={cn(
-                "relative w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm tap cursor-pointer",
+                "relative w-full text-left flex items-center gap-3 h-11 px-3 rounded-xl text-[15px] tap cursor-pointer",
                 active === id
-                  ? "text-white font-medium"
-                  : "text-white/50 hover:text-white/90 hover:bg-white/8"
+                  ? "text-brick font-semibold"
+                  : "text-stone-700 font-medium hover:bg-parchment"
               )}
             >
               {active === id && (
                 <motion.span
                   layoutId="admin-sidebar-active"
-                  className="absolute inset-0 rounded-lg bg-brick"
+                  className="absolute inset-0 rounded-xl bg-brick/8"
                   transition={navTransition}
                 />
               )}
-              <Icon className="relative w-4 h-4 flex-shrink-0" />
+              <Icon className="relative w-5 h-5 flex-shrink-0" />
               <span className="relative">{label}</span>
             </button>
           ))}
         </nav>
 
-        <div className="p-3 border-t border-white/10">
+        <div className="p-3">
           <button
             onClick={logout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-white/35 hover:text-white/80 hover:bg-white/8 rounded-lg tap cursor-pointer"
+            className="w-full flex items-center gap-3 h-11 px-3 text-[15px] font-medium text-stone-500 hover:text-ink hover:bg-parchment rounded-xl tap cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-5 h-5" />
             로그아웃
           </button>
         </div>
       </aside>
 
       {/* ── Main content ── */}
-      <main className="flex-1 min-w-0 pb-28 md:pb-8">
+      <main className="flex-1 min-w-0 pb-32 md:pb-16">
 
-        {/* 모바일 상단 바 — 데스크탑 사이드바가 하던 '여기가 어디' + 로그아웃을 대신한다 */}
-        {/* 상단 바는 고정하지 않는다. 모바일에선 사이트 헤더가 스크롤 시 사라지는데,
-            여기를 sticky 로 두면 그 자리에 생긴 빈 띠로 본문이 비쳐 보인다.
-            상시 접근이 필요한 이동은 아래 탭 바가 맡는다. */}
-        <div className="md:hidden flex items-center justify-between gap-3 px-4 h-14 border-b border-sand bg-cream/80">
-          <div className="min-w-0">
-            <p className="eyebrow">관리자</p>
-            <p className="text-[15px] font-semibold text-ink truncate leading-tight mt-1">{activeMenu.label}</p>
-          </div>
-          <button
-            onClick={logout}
-            className="flex items-center gap-1.5 h-9 px-3 rounded-full border border-sand bg-white/70 text-xs font-semibold text-stone-600 tap cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            로그아웃
+        {/* 모바일 상단 바. 고정하지 않는다 — 사이트 헤더가 스크롤에 숨을 때 빈 띠가 생긴다.
+            상시 이동은 아래 탭 바가 맡는다. */}
+        <div className="md:hidden flex items-center justify-between px-5 h-12">
+          <p className="text-[14px] font-semibold text-stone-500">책피바라 관리자</p>
+          <button onClick={logout} className={iconBtn("default", "-mr-2")} aria-label="로그아웃">
+            <LogOut className="w-5 h-5" />
           </button>
         </div>
 
-        {/* 탭이 바뀐 걸 보여주는 짧은 진입.
-            JS 로 감추지 않고 CSS 애니메이션으로만 처리한다 —
-            초기 렌더가 하이드레이션을 기다리며 빈 화면으로 남는 걸 피하려는 것이다. */}
+        {/* 탭 전환 진입. JS 로 감추지 않고 CSS 로만 — 하이드레이션 전 빈 화면을 피한다. */}
         <div
           key={active}
-          className="w-full max-w-6xl mx-auto p-4 md:p-8 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200"
+          className="w-full max-w-3xl mx-auto px-4 md:px-10 pt-1 md:pt-8 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200"
         >
 
-        {/* ── 대시보드 ── */}
+        {/* ── 홈 ── */}
         {active === "dashboard" && (
-          <div className="space-y-8">
-            <SectionHeader
-              icon={<LayoutDashboard className="w-5 h-5" />}
-              title="대시보드"
-              description="독서모임 현황을 한눈에 확인합니다."
+          <div className="space-y-4">
+            <PageHeader
+              title="책피바라 관리"
+              description={format(new Date(), "M월 d일 EEEE", { locale: ko })}
             />
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {[
-                { label: "전체 도서", value: books.length, icon: <BookOpen className="w-5 h-5" />, color: "var(--color-brick)" },
-                { label: "예정된 모임", value: upcomingMeetings.length, icon: <CalendarDays className="w-5 h-5" />, color: "var(--color-pine)" },
-                { label: "멤버 수", value: members.length, icon: <Users className="w-5 h-5" />, color: "var(--color-stone-600)" },
-                { label: "독후감 수", value: reviews.length, icon: <FileText className="w-5 h-5" />, color: "var(--color-ink)" },
-              ].map(({ label, value, icon, color }) => (
-                <div key={label} className="bg-white rounded-xl border border-sand p-5">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-medium text-stone-600">{label}</span>
-                    <span style={{ color }} className="opacity-70">{icon}</span>
-                  </div>
-                  {loading
-                    ? <Skeleton width={48} height={30} />
-                    : <p className="text-3xl font-bold text-ink tabular-nums">{value}</p>}
+
+            {/* 다음 모임 */}
+            <Card>
+              {loading ? (
+                <div>
+                  <Skeleton width={72} height={16} />
+                  <Skeleton width={180} height={34} style={{ marginTop: 8 }} />
+                  <Skeleton height={68} borderRadius={16} style={{ marginTop: 20 }} />
                 </div>
+              ) : nextMeeting ? (() => {
+                const dday = differenceInCalendarDays(new Date(nextMeeting.date + "T00:00:00"), new Date());
+                return (
+                  <button type="button" onClick={() => handleSetActive("meetings")} className="w-full text-left cursor-pointer group">
+                    <p className="text-[14px] font-semibold text-stone-500">다음 모임</p>
+                    <p className="mt-1 text-[28px] font-bold text-ink tracking-tight">
+                      {dday <= 0 ? "오늘 모여요" : <><span className="text-brick">{dday}일</span> 남았어요</>}
+                    </p>
+                    <div className="mt-5 flex items-center gap-4 rounded-2xl bg-parchment p-3 pr-4 group-hover:bg-sand/50 transition-colors">
+                      <CoverStack books={nextMeeting.books} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[16px] font-semibold text-ink truncate">{nextMeeting.title}</p>
+                        <p className="text-[14px] text-stone-600 mt-0.5 truncate">
+                          {format(new Date(nextMeeting.date + "T00:00:00"), "M월 d일 (EEE)", { locale: ko })}
+                          {nextMeeting.location && ` · ${nextMeeting.location}`}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-5 h-5 text-stone-400 flex-shrink-0" />
+                    </div>
+                  </button>
+                );
+              })() : (
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[14px] font-semibold text-stone-500">다음 모임</p>
+                    <p className="mt-1 text-[22px] font-bold text-ink tracking-tight">예정된 모임이 없어요</p>
+                  </div>
+                  <button type="button" onClick={() => handleSetActive("meetings")} className={btn("weak", "md")}>
+                    <Plus className="w-4 h-4" /> 만들기
+                  </button>
+                </div>
+              )}
+            </Card>
+
+            {/* 숫자 */}
+            <div className="grid grid-cols-2 gap-3 md:gap-4">
+              {([
+                { label: "도서", value: books.length, unit: "권", tab: "books" },
+                { label: "멤버", value: members.length, unit: "명", tab: "members" },
+                { label: "독후감", value: reviews.length, unit: "편", tab: "reviews" },
+                { label: "공지", value: announcements.length, unit: "개", tab: "announcements" },
+              ] as const).map((s) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={() => handleSetActive(s.tab)}
+                  className="bg-white rounded-[24px] p-5 text-left tap cursor-pointer hover:bg-white/80"
+                >
+                  <span className="flex items-center justify-between text-[14px] font-semibold text-stone-500">
+                    {s.label}
+                    <ChevronRight className="w-4 h-4 text-stone-400" />
+                  </span>
+                  <span className="block mt-2 text-[26px] font-bold text-ink tabular-nums tracking-tight">
+                    {loading ? <Skeleton width={56} /> : <>{s.value}<span className="text-[17px] font-semibold text-stone-500 ml-0.5">{s.unit}</span></>}
+                  </span>
+                </button>
               ))}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white rounded-xl border border-sand p-5">
-                <h3 className="text-sm font-semibold text-ink mb-3">예정된 모임</h3>
-                {upcomingMeetings.length > 0 ? (
-                  <div className="space-y-2">
-                    {upcomingMeetings.slice(0, 3).map((m) => (
-                      <div key={m.id} className="flex items-center justify-between text-sm">
-                        <span className="text-ink font-medium">{m.title}</span>
-                        <span className="text-stone-600 text-xs">{format(new Date(m.date), "M월 d일 (EEE)", { locale: ko })}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : <p className="text-sm text-stone-600">예정된 모임이 없습니다.</p>}
-              </div>
-
-              <div className="bg-white rounded-xl border border-sand p-5">
-                <h3 className="text-sm font-semibold text-ink mb-3">도서 후보 현황</h3>
-                {[
-                  { label: "대기중", status: "pending", color: "var(--color-stone-600)" },
-                  { label: "선정됨", status: "selected", color: "var(--color-pine)" },
-                  { label: "탈락", status: "rejected", color: "var(--color-brick)" },
-                ].map(({ label, status, color }) => {
-                  const count = candidates.filter((c) => c.status === status).length;
-                  return (
-                    <div key={status} className="flex items-center justify-between text-sm mb-1.5">
-                      <span className="text-stone-700">{label}</span>
-                      <span className="font-semibold" style={{ color }}>{count}권</span>
+            {/* 도서 후보 */}
+            <Card
+              title="도서 후보"
+              action={<button type="button" onClick={() => handleSetActive("candidates")} className={btn("gray", "sm")}>보기</button>}
+            >
+              {(() => {
+                const rows = [
+                  { label: "선정", status: "selected", bar: "bg-pine", dot: "bg-pine" },
+                  { label: "대기", status: "pending", bar: "bg-stone-400", dot: "bg-stone-400" },
+                  { label: "탈락", status: "rejected", bar: "bg-brick/60", dot: "bg-brick/60" },
+                ].map((r) => ({ ...r, count: candidates.filter((c) => c.status === r.status).length }));
+                const total = candidates.length;
+                return (
+                  <>
+                    <div className="flex h-3 rounded-full overflow-hidden bg-parchment gap-0.5">
+                      {total > 0 && rows.map((r) => r.count > 0 && (
+                        <div key={r.status} className={cn("h-full", r.bar)} style={{ width: `${(r.count / total) * 100}%` }} />
+                      ))}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                    <div className="mt-4 grid grid-cols-3 gap-2">
+                      {rows.map((r) => (
+                        <div key={r.status}>
+                          <p className="flex items-center gap-1.5 text-[13px] font-medium text-stone-500">
+                            <span className={cn("w-2 h-2 rounded-full", r.dot)} />{r.label}
+                          </p>
+                          <p className="text-[18px] font-bold text-ink tabular-nums mt-0.5">{r.count}권</p>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
+            </Card>
+
+            {/* 그 뒤 모임 */}
+            {upcomingMeetings.length > 1 && (
+              <Card title="다가오는 모임">
+                <div className="-mx-2 md:-mx-3">
+                  {[...upcomingMeetings].sort((a, b) => a.date.localeCompare(b.date)).slice(1, 4).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleSetActive("meetings")}
+                      className="w-full flex items-center gap-3.5 px-2 md:px-3 py-3 rounded-2xl hover:bg-parchment/60 text-left cursor-pointer tap"
+                    >
+                      <DateTile date={m.date} highlight />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[16px] font-semibold text-ink truncate">{m.title}</p>
+                        <p className="text-[13px] text-stone-500 truncate mt-0.5">{m.books.map((b) => b.title).join(" · ") || "책 미정"}</p>
+                      </div>
+                      <ChevronRight className="w-5 h-5 text-stone-400 flex-shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </Card>
+            )}
           </div>
         )}
 
-        {/* ── 모임 관리 ── */}
+        {/* ── 모임 ── */}
         {active === "meetings" && (
-          <div className="space-y-8">
-            <SectionHeader
-              icon={<CalendarDays className="w-5 h-5" />}
-              title="모임 관리"
-              description="모임 일정을 등록하고 참석자, 도서, 요약을 관리합니다."
-            />
+          <div className="space-y-4">
+            <PageHeader title="모임" description="모임 일정을 만들고, 참석자와 읽는 책을 관리해요." />
 
-            <FormCard title="새 모임 등록">
-              <form onSubmit={addMeeting} className="space-y-4">
-                <Field label="모임 이름 *">
+            <Card title="새 모임 만들기">
+              <form onSubmit={addMeeting} className="space-y-5">
+                <Field label="모임 이름">
                   <Input value={meetingForm.title} onChange={(e) => setMeetingForm((p) => ({ ...p, title: e.target.value }))} placeholder="예: 3월 독서모임" />
                 </Field>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Field label="날짜 *">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-3">
+                  <Field label="날짜">
                     <DatePicker value={meetingForm.date} onChange={(v) => setMeetingForm((p) => ({ ...p, date: v }))} />
                   </Field>
-                  <Field label="장소">
-                    <Input value={meetingForm.location} onChange={(e) => setMeetingForm((p) => ({ ...p, location: e.target.value }))} placeholder="장소" />
+                  <Field label="장소" hint="선택">
+                    <Input value={meetingForm.location} onChange={(e) => setMeetingForm((p) => ({ ...p, location: e.target.value }))} placeholder="어디서 만나요?" />
                   </Field>
                 </div>
-                <Field label="읽는 책">
-                  <div className="space-y-1.5">
-                    {selectedNewMeetingBooks.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {selectedNewMeetingBooks.map((b) => (
-                          <span key={b.id} className="flex items-center gap-1 text-xs bg-cream text-ink rounded-full px-2.5 py-1">
-                            {b.title}
-                            <button type="button" onClick={() => setMeetingForm((p) => ({ ...p, book_ids: p.book_ids.filter((id) => id !== b.id) }))} className="text-stone-600 hover:text-ink cursor-pointer ml-0.5 tap">✕</button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setNewMeetingBookModalOpen(true)}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setNewMeetingBookModalOpen(true); }}
-                      className="w-full flex items-center gap-2 border rounded-md px-3 py-2 text-sm text-left hover:bg-parchment tap cursor-pointer"
-                    >
-                      <span className="text-stone-600">{selectedNewMeetingBooks.length > 0 ? "책 추가..." : "책 선택 (선택사항)"}</span>
-                    </div>
-                  </div>
+                <Field label="읽는 책" hint="선택">
+                  <BookChips
+                    books={selectedNewMeetingBooks}
+                    onRemove={(id) => setMeetingForm((p) => ({ ...p, book_ids: p.book_ids.filter((x) => x !== id) }))}
+                    onOpen={() => setNewMeetingBookModalOpen(true)}
+                  />
                 </Field>
-                <Field label="참석자">
+                <Field label="참석자" hint="선택">
                   <MemberMultiSelect members={members} selected={meetingAttendees} onChange={setMeetingAttendees} />
                 </Field>
-                <Button type="submit" className="bg-ink hover:bg-brick tap cursor-pointer">
-                  <Plus className="w-4 h-4 mr-1.5" /> 등록
-                </Button>
+                <button type="submit" disabled={!meetingForm.title.trim() || !meetingForm.date} className={btn("primary", "lg", "w-full")}>
+                  모임 만들기
+                </button>
               </form>
-            </FormCard>
+            </Card>
 
-            <div>
-              <p className="eyebrow mb-3">등록된 모임 ({meetings.length})</p>
-              <div className="space-y-2">
-                {meetings.map((m) => (
-                  <MeetingAdminRow
-                    key={m.id}
-                    meeting={m}
-                    members={members}
-                    books={books}
-                    onDelete={() => deleteMeeting(m.id)}
-                    onSaveInfo={(fields) => saveMeetingInfo(m.id, fields)}
-                    onSaveSummary={(s) => saveMeetingSummary(m.id, s)}
-                    onSaveAttendees={(ids) => saveMeetingAttendees(m.id, ids)}
-                    onSaveBooks={(bookIds) => saveMeetingBooks(m.id, bookIds)}
-                  />
-                ))}
-                {meetings.length === 0 && <EmptyState text="등록된 모임이 없습니다." />}
-              </div>
-            </div>
+            <Card title={<>모임 <span className="text-brick tabular-nums">{meetings.length}</span></>}>
+              {meetings.length === 0 ? (
+                <EmptyState icon={<CalendarDays className="w-6 h-6" />} text="아직 만든 모임이 없어요." />
+              ) : (
+                <div className="-mx-2 md:-mx-3 space-y-1">
+                  {meetings.map((m) => (
+                    <MeetingAdminRow
+                      key={m.id}
+                      meeting={m}
+                      members={members}
+                      books={books}
+                      upcoming={m.date >= today}
+                      onDelete={() => deleteMeeting(m.id)}
+                      onSaveInfo={(fields) => saveMeetingInfo(m.id, fields)}
+                      onSaveSummary={(s) => saveMeetingSummary(m.id, s)}
+                      onSaveAttendees={(ids) => saveMeetingAttendees(m.id, ids)}
+                      onSaveBooks={(bookIds) => saveMeetingBooks(m.id, bookIds)}
+                    />
+                  ))}
+                </div>
+              )}
+            </Card>
           </div>
         )}
 
-        {/* ── 도서 관리 ── */}
+        {/* ── 도서 ── */}
         {active === "books" && (
-          <div className="space-y-8">
-            <SectionHeader
-              icon={<BookOpen className="w-5 h-5" />}
-              title="도서 관리"
-              description="도서와 카테고리를 등록하고 관리합니다."
+          <div className="space-y-4">
+            <PageHeader
+              title="도서"
+              description="모임에서 읽을 책과 카테고리를 관리해요."
+              action={
+                <>
+                  <button type="button" onClick={() => setCategoryModalOpen(true)} className={btn("gray", "md", "bg-white")}>
+                    <Tags className="w-4 h-4" /> 카테고리
+                  </button>
+                  <button type="button" onClick={() => setBookModalOpen(true)} className={btn("primary", "md")}>
+                    <Plus className="w-4 h-4" /> 도서 등록
+                  </button>
+                </>
+              }
             />
 
-            <div className="flex gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCategoryModalOpen(true)}
-                className="cursor-pointer tap"
-              >
-                카테고리 관리
-              </Button>
+            <Card title={<>도서 <span className="text-brick tabular-nums">{books.length}</span></>}>
+              {loading ? (
+                <div className="space-y-4">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="flex items-center gap-3.5">
+                      <Skeleton width={44} height={64} borderRadius={8} />
+                      <div className="flex-1">
+                        <Skeleton width="55%" height={16} />
+                        <Skeleton width="30%" height={13} style={{ marginTop: 6 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : books.length === 0 ? (
+                <EmptyState
+                  icon={<BookOpen className="w-6 h-6" />}
+                  text="아직 등록한 도서가 없어요."
+                  action={<button type="button" onClick={() => setBookModalOpen(true)} className={btn("weak", "md")}>첫 도서 등록하기</button>}
+                />
+              ) : (
+                <div className="-mx-2 md:-mx-3 space-y-1">
+                  {books.map((b) => (
+                    <BookAdminRow
+                      key={b.id}
+                      book={b}
+                      categories={categories}
+                      onDelete={() => deleteBook(b.id)}
+                      onSave={async (updates) => {
+                        const res = await fetch(`/api/books/${b.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updates) });
+                        if (!res.ok) { const { error } = await res.json(); toast.error(error); }
+                        else { loadAll(); }
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </Card>
 
+            {/* 카테고리 시트 */}
             <Dialog open={categoryModalOpen} onOpenChange={setCategoryModalOpen}>
-              <DialogContent className="sm:max-w-md">
+              <DialogContent className={cn(SHEET, "sm:max-w-md")}>
                 <DialogHeader>
-                  <DialogTitle>카테고리 관리</DialogTitle>
+                  <DialogTitle>카테고리</DialogTitle>
                 </DialogHeader>
                 <form onSubmit={addCategory} className="flex gap-2 items-center">
-                  <input type="color" value={newCategoryColor} onChange={(e) => setNewCategoryColor(e.target.value)}
-                    className="w-8 h-8 rounded border cursor-pointer flex-shrink-0 p-0.5 tap" title="색상 선택" />
-                  <Input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="카테고리 이름" className="flex-1" maxLength={20} />
-                  <Button type="submit" size="sm" className="bg-ink hover:bg-brick cursor-pointer tap">추가</Button>
+                  <ColorSwatch value={newCategoryColor} onChange={setNewCategoryColor} />
+                  <Input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="새 카테고리 이름" className="flex-1" maxLength={20} />
+                  <button type="submit" disabled={!newCategoryName.trim()} className={btn("primary", "md", "px-4")}>추가</button>
                 </form>
-                <div className="flex flex-col gap-1.5 mt-1">
+                <div className="-mx-2 max-h-[50vh] overflow-y-auto">
                   {categories.map((c) => (
                     <div key={c.id}>
                       {editingCategoryId === c.id ? (
-                        <div className="flex gap-2 items-center">
-                          <input type="color" value={editCategoryForm.color} onChange={(e) => setEditCategoryForm((p) => ({ ...p, color: e.target.value }))}
-                            className="w-8 h-8 rounded border cursor-pointer flex-shrink-0 p-0.5 tap" />
-                          <Input value={editCategoryForm.name} onChange={(e) => setEditCategoryForm((p) => ({ ...p, name: e.target.value }))} className="flex-1 h-8 text-sm" maxLength={20}
+                        <div className="flex gap-2 items-center px-2 py-1.5">
+                          <ColorSwatch value={editCategoryForm.color} onChange={(v) => setEditCategoryForm((p) => ({ ...p, color: v }))} />
+                          <Input value={editCategoryForm.name} onChange={(e) => setEditCategoryForm((p) => ({ ...p, name: e.target.value }))} className="flex-1" maxLength={20}
                             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); updateCategory(c.id); } if (e.key === "Escape") setEditingCategoryId(null); }} autoFocus />
-                          <Button type="button" size="sm" onClick={() => updateCategory(c.id)} className="bg-ink hover:bg-brick cursor-pointer h-8 px-3 text-xs tap">저장</Button>
-                          <Button type="button" size="sm" variant="ghost" onClick={() => setEditingCategoryId(null)} className="cursor-pointer h-8 px-2 text-xs tap">취소</Button>
+                          <button type="button" onClick={() => updateCategory(c.id)} className={btn("primary", "sm")}>저장</button>
+                          <button type="button" onClick={() => setEditingCategoryId(null)} className={btn("gray", "sm")}>취소</button>
                         </div>
                       ) : (
-                        <div className="flex items-center gap-2 rounded-lg px-3 py-1.5 hover:bg-parchment group">
-                          <span className="w-3 h-3 rounded-sm flex-shrink-0" style={{ backgroundColor: c.color }} />
-                          <span className="flex-1 text-sm font-medium" style={{ color: c.color }}>{c.name}</span>
+                        <div className="flex items-center gap-3 rounded-2xl pl-3 pr-1 py-1 hover:bg-parchment/70">
+                          <span className="w-3.5 h-3.5 rounded-full flex-shrink-0" style={{ backgroundColor: c.color }} />
+                          <span className="flex-1 text-[15px] font-medium text-ink">{c.name}</span>
                           <button onClick={() => { setEditingCategoryId(c.id); setEditCategoryForm({ name: c.name, color: c.color }); }}
-                            className="opacity-0 group-hover:opacity-60 hover:!opacity-100 cursor-pointer text-xs text-stone-700 transition-opacity">수정</button>
-                          <button onClick={() => deleteCategory(c.id)}
-                            className="opacity-0 group-hover:opacity-40 hover:!opacity-100 cursor-pointer text-xs text-stone-600 transition-opacity">✕</button>
+                            className={iconBtn()} aria-label={`${c.name} 수정`}>
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button onClick={() => deleteCategory(c.id)} className={iconBtn("danger")} aria-label={`${c.name} 삭제`}>
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       )}
                     </div>
                   ))}
-                  {categories.length === 0 && <p className="text-sm text-stone-600">등록된 카테고리가 없습니다.</p>}
+                  {categories.length === 0 && <EmptyState text="아직 카테고리가 없어요." />}
                 </div>
               </DialogContent>
             </Dialog>
 
-              <Button
-                type="button"
-                onClick={() => setBookModalOpen(true)}
-                className="bg-ink hover:bg-brick tap cursor-pointer"
-              >
-                <Plus className="w-4 h-4 mr-1.5" /> 새 도서 등록
-              </Button>
-            </div>
-
-            <Dialog open={bookModalOpen} onOpenChange={(open) => {
-              if (!open) {
-                setBookForm({ title: "", author: "", cover_url: "", cover_url_hires: "", description: "", category_id: "", isbn: "" });
-                setBookSearch(""); setBookSearchResults([]); setBookSearchOpen(false);
-                setBookSources(null); setSelectedCoverSource("kakao"); setSelectedDescSource("kakao");
-              }
-              setBookModalOpen(open);
-            }}>
-              <DialogContent className="max-w-5xl sm:max-w-5xl max-h-[90vh] flex flex-col">
+            {/* 도서 등록 시트 */}
+            <Dialog open={bookModalOpen} onOpenChange={(open) => { if (!open) resetBookModal(); setBookModalOpen(open); }}>
+              <DialogContent className={cn(SHEET, "sm:max-w-2xl max-h-[90vh] flex flex-col")}>
                 <DialogHeader className="flex-shrink-0">
-                  <DialogTitle>새 도서 등록</DialogTitle>
+                  <DialogTitle>어떤 책을 등록할까요?</DialogTitle>
                 </DialogHeader>
-                <form onSubmit={addBook} className="flex flex-col flex-1 min-h-0">
-                <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                  {/* Kakao search */}
-                  <Field label="도서 검색">
-                    <div className="relative">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-600 pointer-events-none" />
-                      <Input
-                        value={bookSearch}
-                        onChange={(e) => handleBookSearchChange(e.target.value)}
-                        onFocus={() => bookSearchResults.length > 0 && setBookSearchOpen(true)}
-                        placeholder="제목 또는 저자 검색..."
-                        className="pl-9 pr-9"
-                      />
-                      {bookSearch && (
-                        <button type="button" onClick={() => { setBookSearch(""); setBookSearchResults([]); setBookSearchOpen(false); }}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-600 hover:text-stone-700 cursor-pointer tap">
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-                      {bookSearchOpen && (bookSearching || bookSearchResults.length > 0) && (
-                        <div className="absolute z-50 w-full mt-1 bg-white border border-sand rounded-xl shadow-lg overflow-hidden">
-                          {bookSearching ? (
-                            <div className="flex items-center justify-center gap-2 py-4 text-sm text-stone-600">
-                              <Loader2 className="w-4 h-4 animate-spin" /> 검색 중...
-                            </div>
-                          ) : (
-                            <ul className="max-h-60 overflow-y-auto divide-y divide-cream">
-                              {bookSearchResults.map((b, i) => (
-                                <li key={i}>
-                                  <button type="button" onClick={() => selectBookFromSearch(b)}
-                                    className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-parchment text-left tap cursor-pointer">
-                                    {b.thumbnail ? (
-                                      <img src={b.thumbnail} alt={b.title} className="w-8 h-11 object-cover rounded flex-shrink-0" />
-                                    ) : (
-                                      <div className="w-8 h-11 bg-cream rounded flex-shrink-0" />
-                                    )}
-                                    <div className="min-w-0">
-                                      <p className="text-sm font-medium text-ink truncate">{b.title}</p>
-                                      <p className="text-xs text-stone-700 truncate">{b.authors.join(", ")}</p>
-                                    </div>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      )}
+                <form onSubmit={addBook} className="flex flex-col flex-1 min-h-0 gap-5">
+                  <div className="flex-1 overflow-y-auto space-y-5 -mx-1 px-1">
+                    <BookSearchField
+                      value={bookSearch}
+                      onChange={handleBookSearchChange}
+                      onFocus={() => bookSearchResults.length > 0 && setBookSearchOpen(true)}
+                      onClear={() => { setBookSearch(""); setBookSearchResults([]); setBookSearchOpen(false); }}
+                      open={bookSearchOpen}
+                      searching={bookSearching}
+                      results={bookSearchResults}
+                      onPick={selectBookFromSearch}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-3">
+                      <Field label="제목">
+                        <Input value={bookForm.title} onChange={(e) => setBookForm((p) => ({ ...p, title: e.target.value }))} placeholder="책 제목" />
+                      </Field>
+                      <Field label="저자">
+                        <Input value={bookForm.author} onChange={(e) => setBookForm((p) => ({ ...p, author: e.target.value }))} placeholder="저자" />
+                      </Field>
                     </div>
-                  </Field>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field label="제목 *">
-                      <Input value={bookForm.title} onChange={(e) => setBookForm((p) => ({ ...p, title: e.target.value }))} placeholder="책 제목" />
+                    {bookForm.isbn && (
+                      <p className="text-[13px] text-stone-500 -mt-2">ISBN <span className="font-mono">{bookForm.isbn}</span></p>
+                    )}
+                    <Field label="표지 URL" hint="선택">
+                      <Input value={bookForm.cover_url} onChange={(e) => setBookForm((p) => ({ ...p, cover_url: e.target.value }))} placeholder="https://..." />
                     </Field>
-                    <Field label="저자 *">
-                      <Input value={bookForm.author} onChange={(e) => setBookForm((p) => ({ ...p, author: e.target.value }))} placeholder="저자" />
+
+                    {bookDetailFetching && <SourceLoading />}
+                    {bookSources && (
+                      <SourcePicker
+                        sources={bookSources}
+                        cover={selectedCoverSource}
+                        desc={selectedDescSource}
+                        onPick={(c, d, coverUrl, description) => {
+                          setSelectedCoverSource(c);
+                          setSelectedDescSource(d);
+                          setBookForm((p) => ({ ...p, cover_url_hires: coverUrl, description }));
+                        }}
+                      />
+                    )}
+
+                    <Field label="소개">
+                      <Textarea value={bookForm.description} onChange={(e) => setBookForm((p) => ({ ...p, description: e.target.value }))} rows={4} className="resize-none" />
+                    </Field>
+                    <Field label="카테고리">
+                      <CategorySelect
+                        categories={categories}
+                        value={bookForm.category_id}
+                        onChange={(v) => setBookForm((p) => ({ ...p, category_id: v }))}
+                        onAddCategory={async (name, color) => {
+                          const res = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, color }) });
+                          if (!res.ok) { const { error } = await res.json(); toast.error(error); return null; }
+                          const created = await res.json();
+                          await loadAll();
+                          return created;
+                        }}
+                      />
                     </Field>
                   </div>
-                  {bookForm.isbn && (
-                    <p className="text-xs text-stone-600">ISBN: <span className="font-mono">{bookForm.isbn}</span></p>
-                  )}
-                  <Field label="표지 URL">
-                    <Input value={bookForm.cover_url} onChange={(e) => setBookForm((p) => ({ ...p, cover_url: e.target.value }))} placeholder="https://..." />
-                  </Field>
-
-                  {/* 소스 선택 UI */}
-                  {bookDetailFetching && (
-                    <div className="rounded-lg border border-sand bg-parchment px-3 py-2.5 text-xs text-stone-600 flex items-center gap-2">
-                      <span className="inline-block w-3.5 h-3.5 animate-spin rounded-full border-2 border-stone-400 border-t-stone-600 flex-shrink-0" />
-                      교보·네이버·Google Books 조회 중...
-                    </div>
-                  )}
-                  {bookSources && (() => {
-                    const coverSources: { key: SourceKey | "kyobo"; label: string }[] = [
-                      { key: "kyobo", label: "교보" },
-                      { key: "naver", label: "네이버" },
-                      { key: "google", label: "Google" },
-                      { key: "kakao", label: "카카오" },
-                    ];
-                    const descSources: { key: SourceKey; label: string }[] = [
-                      { key: "naver", label: "네이버" },
-                      { key: "google", label: "Google" },
-                      { key: "kakao", label: "카카오" },
-                    ];
-                    const getImg = (k: SourceKey | "kyobo") => {
-                      if (k === "kakao") return bookSources.kakao.thumbnail;
-                      if (k === "kyobo") return bookSources.kyobo?.hiresUrl ?? null;
-                      return bookSources[k]?.hiresUrl ?? null;
-                    };
-                    const getDesc = (k: SourceKey) =>
-                      k === "kakao" ? bookSources.kakao.description : bookSources[k]?.description ?? null;
-                    const applySelection = (coverKey: SourceKey | "kyobo", descKey: SourceKey) => {
-                      setBookForm((p) => ({
-                        ...p,
-                        cover_url_hires: coverKey === "kakao" ? "" : (getImg(coverKey) ?? ""),
-                        description: getDesc(descKey) ?? "",
-                      }));
-                    };
-                    return (
-                      <div className="rounded-lg border border-sand bg-parchment px-3 py-2.5 text-xs space-y-3">
-                        {/* 표지 선택 */}
-                        <div>
-                          <p className="font-semibold text-stone-700 mb-1.5">표지 선택</p>
-                          <div className="flex gap-2">
-                            {coverSources.map(({ key, label }) => {
-                              const url = getImg(key);
-                              const selected = selectedCoverSource === key;
-                              const keyMissing = key === "naver" && bookSources.naverKeyMissing;
-                              return (
-                                <button
-                                  key={key}
-                                  type="button"
-                                  disabled={keyMissing}
-                                  onClick={() => {
-                                    setSelectedCoverSource(key);
-                                    applySelection(key, selectedDescSource);
-                                  }}
-                                  className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border-2 tap ${keyMissing ? "opacity-40 cursor-not-allowed border-transparent" : `cursor-pointer ${selected ? "border-brick bg-white" : "border-transparent hover:border-stone-400"}`}`}
-                                >
-                                  {url ? (
-                                    <img src={url} alt={label} className="w-10 h-14 object-cover rounded shadow-sm" />
-                                  ) : (
-                                    <div className="w-10 h-14 rounded bg-sand flex items-center justify-center text-stone-600 text-center leading-tight px-1">
-                                      {keyMissing ? "키없음" : "없음"}
-                                    </div>
-                                  )}
-                                  <span className={selected ? "text-brick font-semibold" : "text-stone-600"}>{label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        {/* 소개 선택 */}
-                        <div>
-                          <p className="font-semibold text-stone-700 mb-1.5">소개 선택</p>
-                          <div className="flex flex-col gap-1.5">
-                            {descSources.map(({ key, label }) => {
-                              const desc = getDesc(key);
-                              const selected = selectedDescSource === key;
-                              const keyMissing = key === "naver" && bookSources.naverKeyMissing;
-                              return (
-                                <button
-                                  key={key}
-                                  type="button"
-                                  disabled={keyMissing}
-                                  onClick={() => {
-                                    setSelectedDescSource(key);
-                                    applySelection(selectedCoverSource, key);
-                                  }}
-                                  className={`text-left px-2.5 py-2 rounded-lg border-2 tap ${keyMissing ? "opacity-40 cursor-not-allowed border-transparent bg-white" : `cursor-pointer ${selected ? "border-brick bg-white" : "border-transparent bg-white hover:border-stone-400"}`}`}
-                                >
-                                  <span className={`font-semibold ${selected ? "text-brick" : "text-stone-600"}`}>{label}</span>
-                                  {keyMissing
-                                    ? <span className="ml-2 text-amber-500">API 키 없음 (NAVER_CLIENT_ID/SECRET)</span>
-                                    : desc
-                                      ? <span className="ml-2 text-stone-700 line-clamp-1">{desc}</span>
-                                      : key === "naver" && bookSources.naverError
-                                        ? <span className="ml-2 text-red-400 line-clamp-1" title={bookSources.naverError}>오류: {bookSources.naverError}</span>
-                                        : <span className="ml-2 text-stone-400">없음</span>
-                                  }
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  <Field label="소개">
-                    <Textarea value={bookForm.description} onChange={(e) => setBookForm((p) => ({ ...p, description: e.target.value }))} rows={3} className="resize-none" />
-                  </Field>
-                  <Field label="카테고리 *">
-                    <CategorySelect
-                      categories={categories}
-                      value={bookForm.category_id}
-                      onChange={(v) => setBookForm((p) => ({ ...p, category_id: v }))}
-                      onAddCategory={async (name, color) => {
-                        const res = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, color }) });
-                        if (!res.ok) { const { error } = await res.json(); toast.error(error); return null; }
-                        const created = await res.json();
-                        await loadAll();
-                        return created;
-                      }}
-                    />
-                  </Field>
-                </div>
-                <div className="flex-shrink-0 flex justify-end gap-2 pt-4 border-t border-cream mt-2">
-                  <Button type="button" variant="outline" onClick={() => setBookModalOpen(false)} className="cursor-pointer tap">취소</Button>
-                  <Button type="submit" disabled={bookDetailFetching || !bookForm.title || !bookForm.author || !bookForm.category_id} className="bg-ink hover:bg-brick tap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                    {bookDetailFetching ? (
-                      <><span className="w-4 h-4 mr-1.5 inline-block animate-spin rounded-full border-2 border-white border-t-transparent" /> 정보 가져오는 중...</>
-                    ) : (
-                      <><Plus className="w-4 h-4 mr-1.5" /> 등록</>
-                    )}
-                  </Button>
-                </div>
+                  <div className="flex-shrink-0 grid grid-cols-[1fr_2fr] gap-2">
+                    <button type="button" onClick={() => setBookModalOpen(false)} className={btn("gray", "lg")}>닫기</button>
+                    <button type="submit" disabled={bookDetailFetching || !bookForm.title || !bookForm.author || !bookForm.category_id} className={btn("primary", "lg")}>
+                      {bookDetailFetching ? <><Loader2 className="w-4 h-4 animate-spin" /> 정보 가져오는 중</> : "등록하기"}
+                    </button>
+                  </div>
                 </form>
               </DialogContent>
             </Dialog>
-
-            <div>
-              <p className="eyebrow mb-3">등록된 도서 ({books.length})</p>
-              <div className="space-y-2">
-                {loading ? (
-                  Array.from({ length: 4 }).map((_, i) => (
-                    <div key={i} className="flex items-center gap-3 px-4 py-3 rounded-xl border border-sand bg-white">
-                      <Skeleton width={36} height={52} borderRadius={6} />
-                      <div className="flex-1">
-                        <Skeleton width="50%" height={14} />
-                        <Skeleton width="30%" height={12} style={{ marginTop: 6 }} />
-                      </div>
-                    </div>
-                  ))
-                ) : books.length === 0 ? (
-                  <EmptyState text="등록된 도서가 없습니다." />
-                ) : books.map((b) => (
-                  <BookAdminRow
-                    key={b.id}
-                    book={b}
-                    categories={categories}
-                    onDelete={() => deleteBook(b.id)}
-                    onSave={async (updates) => {
-                      const res = await fetch(`/api/books/${b.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updates) });
-                      if (!res.ok) { const { error } = await res.json(); toast.error(error); }
-                      else { loadAll(); }
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
           </div>
         )}
 
-        {/* ── 멤버 관리 ── */}
+        {/* ── 멤버 ── */}
         {active === "members" && (
-          <div className="space-y-8">
-            <SectionHeader
-              icon={<Users className="w-5 h-5" />}
-              title="멤버 관리"
-              description="독서모임 멤버를 추가하고 관리합니다."
-            />
-            <FormCard title="새 멤버 추가">
+          <div className="space-y-4">
+            <PageHeader title="멤버" description="함께 읽는 사람들을 관리해요." />
+            <Card title="멤버 추가">
               <form onSubmit={addMember} className="flex gap-2">
-                <Input value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} placeholder="멤버 이름" className="flex-1" maxLength={20} />
-                <Button type="submit" className="bg-ink hover:bg-brick cursor-pointer tap">
-                  <Plus className="w-4 h-4 mr-1.5" /> 추가
-                </Button>
+                <Input value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} placeholder="이름" className="flex-1" maxLength={20} aria-label="멤버 이름" />
+                <button type="submit" disabled={!newMemberName.trim()} className={btn("primary", "md")}>추가</button>
               </form>
-            </FormCard>
+            </Card>
 
-            <div>
-              <p className="eyebrow mb-3">멤버 목록 ({members.length}명)</p>
+            <Card title={<>멤버 <span className="text-brick tabular-nums">{members.length}</span></>}>
               {members.length > 0 ? (
-                <div className="bg-white rounded-xl border border-sand divide-y divide-cream">
+                <div className="-mx-2 md:-mx-3">
                   {members.map((m) => (
-                    <div key={m.id} className="flex items-center justify-between px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-sand flex items-center justify-center text-xs font-semibold text-stone-600">
-                          {m.name[0]}
-                        </div>
-                        <span className="text-sm font-medium text-ink">{m.name}</span>
-                      </div>
-                      <button onClick={() => deleteMember(m.id)} className="w-9 h-9 inline-flex items-center justify-center text-stone-400 hover:text-red-400 tap cursor-pointer rounded-md hover:bg-red-50">
-                        <Trash2 className="w-3.5 h-3.5" />
+                    <div key={m.id} className="flex items-center gap-3.5 px-2 md:px-3 py-2.5 rounded-2xl hover:bg-parchment/60">
+                      <Avatar name={m.name} />
+                      <span className="flex-1 text-[16px] font-semibold text-ink">{m.name}</span>
+                      <button onClick={() => deleteMember(m.id)} className={iconBtn("danger")} aria-label={`${m.name} 삭제`}>
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   ))}
                 </div>
-              ) : <EmptyState text="등록된 멤버가 없습니다." />}
-            </div>
+              ) : <EmptyState icon={<Users className="w-6 h-6" />} text="아직 멤버가 없어요." />}
+            </Card>
           </div>
         )}
 
         {/* ── 도서 후보 ── */}
         {active === "candidates" && (
-          <div className="space-y-8">
-            <SectionHeader
-              icon={<BookMarked className="w-5 h-5" />}
+          <div className="space-y-4">
+            <PageHeader
               title="도서 후보"
-              description="멤버들이 제안한 도서 후보의 상태를 관리합니다."
+              description="멤버들이 추천한 책을 선정하거나 탈락시켜요."
+              action={
+                <button type="button" onClick={() => setCandidateModalOpen(true)} className={btn("primary", "md")}>
+                  <Plus className="w-4 h-4" /> 후보 등록
+                </button>
+              }
             />
 
-            <Button
-              type="button"
-              onClick={() => setCandidateModalOpen(true)}
-              className="bg-ink hover:bg-brick tap cursor-pointer"
-            >
-              <Plus className="w-4 h-4 mr-1.5" /> 후보 도서 등록
-            </Button>
+            <Segmented
+              layoutId="admin-candidate-filter"
+              value={candidateFilter}
+              onChange={setCandidateFilter}
+              className="bg-white"
+              options={[
+                { value: "all", label: `전체 ${candidates.length}` },
+                { value: "pending", label: "대기" },
+                { value: "selected", label: "선정" },
+                { value: "rejected", label: "탈락" },
+              ]}
+            />
 
-            <Dialog open={candidateModalOpen} onOpenChange={(open) => {
-              if (!open) {
-                setCandidateForm({ title: "", author: "", proposed_by: "", notes: "", cover_url: "", cover_url_hires: "", description: "" });
-                setCandidateSearch(""); setCandidateSearchResults([]); setCandidateSearchOpen(false);
-                setCandidateSources(null); setCandidateCoverSource("kakao"); setCandidateDescSource("kakao");
+            {(() => {
+              const list = candidateFilter === "all" ? candidates : candidates.filter((c) => c.status === candidateFilter);
+              if (list.length === 0) {
+                return <Card><EmptyState icon={<BookMarked className="w-6 h-6" />} text={candidates.length === 0 ? "아직 추천받은 책이 없어요." : "이 상태인 후보가 없어요."} /></Card>;
               }
-              setCandidateModalOpen(open);
-            }}>
-              <DialogContent className="sm:max-w-md max-h-[90vh] flex flex-col">
-                <DialogHeader className="flex-shrink-0">
-                  <DialogTitle>후보 도서 등록</DialogTitle>
-                </DialogHeader>
-                <form onSubmit={addCandidate} className="flex flex-col flex-1 min-h-0">
-                <div className="flex-1 overflow-y-auto space-y-4 pr-1 mt-2">
-                  <Field label="도서 검색">
-                    <div className="relative">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-600 pointer-events-none" />
-                      <Input
-                        value={candidateSearch}
-                        onChange={(e) => handleCandidateSearchChange(e.target.value)}
-                        onFocus={() => candidateSearchResults.length > 0 && setCandidateSearchOpen(true)}
-                        placeholder="제목 또는 저자 검색..."
-                        className="pl-9 pr-9"
-                      />
-                      {candidateSearch && (
-                        <button type="button" onClick={() => { setCandidateSearch(""); setCandidateSearchResults([]); setCandidateSearchOpen(false); setCandidateForm((p) => ({ ...p, title: "", author: "", cover_url: "" })); }}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-600 hover:text-stone-700 cursor-pointer tap">
-                          <X className="w-4 h-4" />
+              return (
+                <Card>
+                  <div className="-mx-2 md:-mx-3 -my-2">
+                    {list.map((c) => (
+                      <div key={c.id} className="flex flex-wrap sm:flex-nowrap items-center gap-x-3.5 gap-y-3 px-2 md:px-3 py-3.5 rounded-2xl hover:bg-parchment/50">
+                        <button
+                          type="button"
+                          onClick={() => openCandidateEdit(c)}
+                          className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer group"
+                          aria-label={`${c.title} 고치기`}
+                        >
+                          <Cover url={c.cover_url_hires ?? c.cover_url} title={c.title} />
+                          <span className="flex-1 min-w-0">
+                            <span className="flex items-center gap-1.5 text-[16px] font-semibold text-ink">
+                              <span className="truncate">{c.title}</span>
+                              <Pencil className="w-3.5 h-3.5 text-stone-400 flex-shrink-0 md:opacity-0 md:group-hover:opacity-100 transition-opacity" />
+                            </span>
+                            <span className="block text-[13px] text-stone-500 truncate mt-0.5">{c.author} · {c.proposed_by} 추천</span>
+                          </span>
                         </button>
-                      )}
-                      {candidateSearchOpen && (candidateSearching || candidateSearchResults.length > 0) && (
-                        <div className="absolute z-50 w-full mt-1 bg-white border border-sand rounded-xl shadow-lg overflow-hidden">
-                          {candidateSearching ? (
-                            <div className="flex items-center justify-center gap-2 py-4 text-sm text-stone-600">
-                              <Loader2 className="w-4 h-4 animate-spin" /> 검색 중...
-                            </div>
-                          ) : (
-                            <ul className="max-h-60 overflow-y-auto divide-y divide-cream">
-                              {candidateSearchResults.map((b, i) => (
-                                <li key={i}>
-                                  <button type="button" onClick={() => selectCandidateFromSearch(b)}
-                                    className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-parchment text-left tap cursor-pointer">
-                                    {b.thumbnail ? (
-                                      <img src={b.thumbnail} alt={b.title} className="w-8 h-11 object-cover rounded flex-shrink-0" />
-                                    ) : (
-                                      <div className="w-8 h-11 bg-cream rounded flex-shrink-0" />
-                                    )}
-                                    <div className="min-w-0">
-                                      <p className="text-sm font-medium text-ink truncate">{b.title}</p>
-                                      <p className="text-xs text-stone-700 truncate">{b.authors.join(", ")}</p>
-                                    </div>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </Field>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field label="제목 *">
-                      <Input value={candidateForm.title} onChange={(e) => setCandidateForm((p) => ({ ...p, title: e.target.value }))} placeholder="책 제목" />
-                    </Field>
-                    <Field label="저자 *">
-                      <Input value={candidateForm.author} onChange={(e) => setCandidateForm((p) => ({ ...p, author: e.target.value }))} placeholder="저자" />
-                    </Field>
-                  </div>
-                  <Field label="제안자 *">
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        {members.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => setCandidateForm((p) => ({ ...p, proposed_by: p.proposed_by === m.name ? "" : m.name }))}
-                            className={cn(
-                              "px-3 py-1.5 rounded-full text-sm font-medium border tap cursor-pointer",
-                              candidateForm.proposed_by === m.name
-                                ? "bg-ink text-white border-ink"
-                                : "bg-white text-stone-600 border-sand hover:border-stone-500 hover:text-stone-700"
-                            )}
-                          >
-                            {m.name}
-                          </button>
-                        ))}
+                        <Segmented
+                          layoutId={`admin-candidate-${c.id}`}
+                          size="sm"
+                          value={(["pending", "selected", "rejected"].includes(c.status) ? c.status : "pending") as "pending" | "selected" | "rejected"}
+                          onChange={(v) => updateCandidateStatus(c.id, v)}
+                          className="w-full sm:w-auto"
+                          options={[
+                            { value: "pending", label: "대기" },
+                            { value: "selected", label: <span className={c.status === "selected" ? "text-pine" : undefined}>선정</span> },
+                            { value: "rejected", label: <span className={c.status === "rejected" ? "text-brick" : undefined}>탈락</span> },
+                          ]}
+                        />
                       </div>
-                      <Input
-                        value={members.some((m) => m.name === candidateForm.proposed_by) ? "" : candidateForm.proposed_by}
-                        onChange={(e) => setCandidateForm((p) => ({ ...p, proposed_by: e.target.value }))}
-                        placeholder="직접 입력"
-                        className="text-sm"
+                    ))}
+                  </div>
+                </Card>
+              );
+            })()}
+
+            {/* 후보 등록 시트 */}
+            <Dialog open={candidateModalOpen} onOpenChange={(open) => { if (!open) resetCandidateModal(); setCandidateModalOpen(open); }}>
+              <DialogContent className={cn(SHEET, "sm:max-w-lg max-h-[90vh] flex flex-col")}>
+                <DialogHeader className="flex-shrink-0">
+                  <DialogTitle>{editingCandidateId !== null ? "후보 도서 고치기" : "어떤 책을 추천받았나요?"}</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={addCandidate} className="flex flex-col flex-1 min-h-0 gap-5">
+                  <div className="flex-1 overflow-y-auto space-y-5 -mx-1 px-1">
+                    <BookSearchField
+                      value={candidateSearch}
+                      onChange={handleCandidateSearchChange}
+                      onFocus={() => candidateSearchResults.length > 0 && setCandidateSearchOpen(true)}
+                      onClear={() => { setCandidateSearch(""); setCandidateSearchResults([]); setCandidateSearchOpen(false); setCandidateForm((p) => ({ ...p, title: "", author: "", cover_url: "" })); }}
+                      open={candidateSearchOpen}
+                      searching={candidateSearching}
+                      results={candidateSearchResults}
+                      onPick={selectCandidateFromSearch}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-3">
+                      <Field label="제목">
+                        <Input value={candidateForm.title} onChange={(e) => setCandidateForm((p) => ({ ...p, title: e.target.value }))} placeholder="책 제목" />
+                      </Field>
+                      <Field label="저자">
+                        <Input value={candidateForm.author} onChange={(e) => setCandidateForm((p) => ({ ...p, author: e.target.value }))} placeholder="저자" />
+                      </Field>
+                    </div>
+                    <Field label="추천한 사람">
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap gap-2">
+                          {members.map((m) => (
+                            <Chip
+                              key={m.id}
+                              on={candidateForm.proposed_by === m.name}
+                              onClick={() => setCandidateForm((p) => ({ ...p, proposed_by: p.proposed_by === m.name ? "" : m.name }))}
+                            >
+                              {m.name}
+                            </Chip>
+                          ))}
+                        </div>
+                        <Input
+                          value={members.some((m) => m.name === candidateForm.proposed_by) ? "" : candidateForm.proposed_by}
+                          onChange={(e) => setCandidateForm((p) => ({ ...p, proposed_by: e.target.value }))}
+                          placeholder="목록에 없으면 직접 입력"
+                        />
+                      </div>
+                    </Field>
+                    {candidateDetailFetching && <SourceLoading />}
+                    {candidateSources && (
+                      <SourcePicker
+                        sources={candidateSources}
+                        cover={candidateCoverSource}
+                        desc={candidateDescSource}
+                        onPick={(c, d, coverUrl, description) => {
+                          setCandidateCoverSource(c);
+                          setCandidateDescSource(d);
+                          setCandidateForm((p) => ({ ...p, cover_url_hires: coverUrl, description }));
+                        }}
                       />
-                    </div>
-                  </Field>
-                  {/* 소스 선택 UI */}
-                  {candidateDetailFetching && (
-                    <div className="rounded-lg border border-sand bg-parchment px-3 py-2.5 text-xs text-stone-600 flex items-center gap-2">
-                      <span className="inline-block w-3.5 h-3.5 animate-spin rounded-full border-2 border-stone-400 border-t-stone-600 flex-shrink-0" />
-                      교보·네이버·Google Books 조회 중...
-                    </div>
-                  )}
-                  {candidateSources && (() => {
-                    const coverSources: { key: SourceKey | "kyobo"; label: string }[] = [
-                      { key: "kyobo", label: "교보" },
-                      { key: "naver", label: "네이버" },
-                      { key: "google", label: "Google" },
-                      { key: "kakao", label: "카카오" },
-                    ];
-                    const descSources: { key: SourceKey; label: string }[] = [
-                      { key: "naver", label: "네이버" },
-                      { key: "google", label: "Google" },
-                      { key: "kakao", label: "카카오" },
-                    ];
-                    const getImg = (k: SourceKey | "kyobo") => {
-                      if (k === "kakao") return candidateSources.kakao.thumbnail;
-                      if (k === "kyobo") return candidateSources.kyobo?.hiresUrl ?? null;
-                      return candidateSources[k]?.hiresUrl ?? null;
-                    };
-                    const getDesc = (k: SourceKey) =>
-                      k === "kakao" ? candidateSources.kakao.description : candidateSources[k]?.description ?? null;
-                    const applySelection = (coverKey: SourceKey | "kyobo", descKey: SourceKey) => {
-                      setCandidateForm((p) => ({
-                        ...p,
-                        cover_url_hires: coverKey === "kakao" ? "" : (getImg(coverKey) ?? ""),
-                        description: getDesc(descKey) ?? "",
-                      }));
-                    };
-                    return (
-                      <div className="rounded-lg border border-sand bg-parchment px-3 py-2.5 text-xs space-y-3">
-                        <div>
-                          <p className="font-semibold text-stone-700 mb-1.5">표지 선택</p>
-                          <div className="flex gap-2">
-                            {coverSources.map(({ key, label }) => {
-                              const url = getImg(key);
-                              const selected = candidateCoverSource === key;
-                              const keyMissing = key === "naver" && candidateSources.naverKeyMissing;
-                              return (
-                                <button key={key} type="button" disabled={keyMissing}
-                                  onClick={() => { setCandidateCoverSource(key); applySelection(key, candidateDescSource); }}
-                                  className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border-2 tap ${keyMissing ? "opacity-40 cursor-not-allowed border-transparent" : `cursor-pointer ${selected ? "border-brick bg-white" : "border-transparent hover:border-stone-400"}`}`}
-                                >
-                                  {url ? (
-                                    <img src={url} alt={label} className="w-10 h-14 object-cover rounded shadow-sm" />
-                                  ) : (
-                                    <div className="w-10 h-14 rounded bg-sand flex items-center justify-center text-stone-600 text-center leading-tight px-1">
-                                      {keyMissing ? "키없음" : "없음"}
-                                    </div>
-                                  )}
-                                  <span className={selected ? "text-brick font-semibold" : "text-stone-600"}>{label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div>
-                          <p className="font-semibold text-stone-700 mb-1.5">소개 선택</p>
-                          <div className="flex flex-col gap-1.5">
-                            {descSources.map(({ key, label }) => {
-                              const desc = getDesc(key);
-                              const selected = candidateDescSource === key;
-                              const keyMissing = key === "naver" && candidateSources.naverKeyMissing;
-                              return (
-                                <button key={key} type="button" disabled={keyMissing}
-                                  onClick={() => { setCandidateDescSource(key); applySelection(candidateCoverSource, key); }}
-                                  className={`text-left px-2.5 py-2 rounded-lg border-2 tap ${keyMissing ? "opacity-40 cursor-not-allowed border-transparent bg-white" : `cursor-pointer ${selected ? "border-brick bg-white" : "border-transparent bg-white hover:border-stone-400"}`}`}
-                                >
-                                  <span className={`font-semibold ${selected ? "text-brick" : "text-stone-600"}`}>{label}</span>
-                                  {keyMissing
-                                    ? <span className="ml-2 text-amber-500">API 키 없음</span>
-                                    : desc
-                                      ? <span className="ml-2 text-stone-700 line-clamp-1">{desc}</span>
-                                      : <span className="ml-2 text-stone-400">없음</span>
-                                  }
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                  <Field label="줄거리">
-                    <Textarea
-                      value={candidateForm.description}
-                      onChange={(e) => setCandidateForm((p) => ({ ...p, description: e.target.value }))}
-                      rows={3}
-                      className="resize-none text-sm"
-                    />
-                  </Field>
-                  <Field label="추천 이유 (선택)">
-                    <Textarea
-                      value={candidateForm.notes}
-                      onChange={(e) => setCandidateForm((p) => ({ ...p, notes: e.target.value }))}
-                      placeholder="이 책을 추천하는 이유를 간단히 써주세요."
-                      rows={3}
-                      className="resize-none text-sm"
-                    />
-                  </Field>
-                </div>
-                <div className="flex-shrink-0 flex justify-end gap-2 pt-4 border-t border-cream mt-2">
-                    <Button type="button" variant="outline" onClick={() => setCandidateModalOpen(false)} className="cursor-pointer tap">취소</Button>
-                    <Button type="submit" disabled={candidateDetailFetching || !candidateForm.title || !candidateForm.author || !candidateForm.proposed_by} className="bg-ink hover:bg-brick tap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                      <Plus className="w-4 h-4 mr-1.5" /> 등록
-                    </Button>
+                    )}
+                    <Field label="줄거리">
+                      <Textarea value={candidateForm.description} onChange={(e) => setCandidateForm((p) => ({ ...p, description: e.target.value }))} rows={3} className="resize-none" />
+                    </Field>
+                    <Field label="추천 이유" hint="선택">
+                      <Textarea
+                        value={candidateForm.notes}
+                        onChange={(e) => setCandidateForm((p) => ({ ...p, notes: e.target.value }))}
+                        placeholder="이 책을 추천하는 이유를 간단히 적어주세요."
+                        rows={3}
+                        className="resize-none"
+                      />
+                    </Field>
                   </div>
+                  <div className="flex-shrink-0 grid grid-cols-[1fr_2fr] gap-2">
+                    <button type="button" onClick={() => setCandidateModalOpen(false)} className={btn("gray", "lg")}>닫기</button>
+                    <button type="submit" disabled={candidateDetailFetching || !candidateForm.title || !candidateForm.author || !candidateForm.proposed_by} className={btn("primary", "lg")}>
+                      {editingCandidateId !== null ? "저장하기" : "등록하기"}
+                    </button>
+                  </div>
+                  {editingCandidateId !== null && (
+                    <button type="button" onClick={() => deleteCandidate(editingCandidateId)} className={btn("danger", "md", "w-full -mt-2")}>
+                      <Trash2 className="w-4 h-4" /> 후보에서 지우기
+                    </button>
+                  )}
                 </form>
               </DialogContent>
             </Dialog>
-
-            {candidates.length > 0 ? (
-              <div className="space-y-2">
-                {candidates.map((c) => {
-                  const statusMap: Record<string, { label: string; color: string; bg: string }> = {
-                    pending: { label: "대기중", color: "var(--color-stone-600)", bg: "color-mix(in oklab, var(--color-stone-600) 12%, white)" },
-                    selected: { label: "선정됨", color: "var(--color-pine)", bg: "color-mix(in oklab, var(--color-pine) 12%, white)" },
-                    rejected: { label: "탈락", color: "var(--color-brick)", bg: "color-mix(in oklab, var(--color-brick) 12%, white)" },
-                  };
-                  const s = statusMap[c.status] ?? statusMap.pending;
-                  return (
-                    <div key={c.id} className="bg-white rounded-xl border border-sand px-4 sm:px-5 py-4 flex flex-wrap items-center gap-x-4 gap-y-3">
-                      <div className="w-1.5 h-10 rounded-full flex-shrink-0" style={{ backgroundColor: s.color }} />
-                      {c.cover_url_hires ?? c.cover_url ? (
-                        <img src={c.cover_url_hires ?? c.cover_url!} alt={c.title} className="w-8 h-11 object-cover rounded flex-shrink-0" />
-                      ) : (
-                        <div className="w-8 h-11 rounded bg-sand flex-shrink-0 flex items-center justify-center">
-                          <BookOpen className="w-3.5 h-3.5 text-stone-400" />
-                        </div>
-                      )}
-                      <div className="flex-1 min-w-[8rem]">
-                        <div className="flex items-baseline gap-2 mb-0.5 flex-wrap">
-                          <span className="font-semibold text-sm text-ink">{c.title}</span>
-                          <span className="text-xs text-stone-600">{c.author}</span>
-                        </div>
-                        <p className="text-xs text-stone-600">제안: {c.proposed_by}</p>
-                      </div>
-                      <span className="text-xs font-semibold px-2.5 py-1 rounded-full flex-shrink-0" style={{ color: s.color, backgroundColor: s.bg }}>
-                        {s.label}
-                      </span>
-                      <div className="flex gap-1.5 flex-shrink-0 w-full sm:w-auto">
-                        {c.status !== "selected" && (
-                          <button onClick={() => updateCandidateStatus(c.id, "selected")}
-                            className="flex-1 sm:flex-none min-h-9 px-3 text-xs rounded-lg border border-pine text-pine hover:bg-pine hover:text-white tap cursor-pointer">
-                            선정
-                          </button>
-                        )}
-                        {c.status !== "rejected" && (
-                          <button onClick={() => updateCandidateStatus(c.id, "rejected")}
-                            className="flex-1 sm:flex-none min-h-9 px-3 text-xs rounded-lg border border-sand text-stone-600 hover:border-red-300 hover:text-red-400 tap cursor-pointer">
-                            탈락
-                          </button>
-                        )}
-                        {c.status !== "pending" && (
-                          <button onClick={() => updateCandidateStatus(c.id, "pending")}
-                            className="flex-1 sm:flex-none min-h-9 px-3 text-xs rounded-lg border border-sand text-stone-600 hover:bg-parchment tap cursor-pointer">
-                            대기
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : <EmptyState text="도서 후보가 없습니다." />}
           </div>
         )}
 
         {/* ── 독후감 ── */}
         {active === "reviews" && (() => {
-          // 그룹 계산
           const byMeeting = new Map<string, Review[]>();
           const byBook = new Map<string, Review[]>();
           const byMember = new Map<string, Review[]>();
@@ -1365,240 +1228,142 @@ export default function AdminDashboard() {
             byMember.get(r.author_name)!.push(r);
           }
 
-          // 인라인 편집 카드
-          function ReviewRow({ r }: { r: Review }) {
-            const isEditing = editingReview?.id === r.id;
-            return (
-              <div key={r.id} className="bg-white rounded-xl border border-sand px-5 py-4">
-                {isEditing ? (
-                  <div className="space-y-3">
-                    <Input
-                      className="w-full sm:w-44 bg-white"
-                      value={editingReview!.author_name}
-                      onChange={(e) => setEditingReview((p) => p && ({ ...p, author_name: e.target.value }))}
-                      placeholder="작성자"
-                    />
-                    <Textarea
-                      className="w-full text-sm resize-none bg-white"
-                      rows={4}
-                      value={editingReview!.content}
-                      onChange={(e) => setEditingReview((p) => p && ({ ...p, content: e.target.value }))}
-                    />
-                    <div className="flex gap-2">
-                      <Button type="button" onClick={saveReview} className="bg-ink hover:bg-brick tap cursor-pointer">저장</Button>
-                      <Button type="button" variant="outline" onClick={() => setEditingReview(null)} className="tap cursor-pointer">취소</Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-start gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        {r.books && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-cream text-stone-600">{r.books.title}</span>}
-                        <span className="font-semibold text-sm text-ink">{r.author_name}</span>
-                      </div>
-                      <p className="text-sm text-stone-600 line-clamp-2 leading-relaxed">{r.content}</p>
-                    </div>
-                    <div className="flex gap-1 flex-shrink-0 mt-0.5">
-                      <button
-                        onClick={() => setEditingReview({ id: r.id, author_name: r.author_name, content: r.content })}
-                        className="w-9 h-9 inline-flex items-center justify-center text-stone-400 hover:text-brick tap cursor-pointer rounded-md hover:bg-cream"
-                        aria-label="독후감 수정"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button onClick={() => deleteReview(r.id)} className="w-9 h-9 inline-flex items-center justify-center text-stone-400 hover:text-red-400 tap cursor-pointer rounded-md hover:bg-red-50">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          }
-
           return (
-            <div className="space-y-8">
-              <SectionHeader icon={<FileText className="w-5 h-5" />} title="독후감" description={`총 ${reviews.length}개의 독후감을 조회하고 관리합니다.`} />
+            <div className="space-y-4">
+              <PageHeader title="독후감" description={reviews.length > 0 ? `지금까지 ${reviews.length}편이 모였어요.` : "모인 독후감을 읽고 고쳐요."} />
 
-              {/* 서브 탭 */}
-              <div className="flex gap-1 bg-cream rounded-xl p-1">
-                {([["gathering", "모임별"], ["book", "도서별"], ["member", "참석자별"]] as const).map(([id, label]) => (
-                  <button
-                    key={id}
-                    onClick={() => setReviewView(id)}
-                    aria-pressed={reviewView === id}
-                    className={cn(
-                      "relative flex-1 min-h-9 py-2 text-xs font-semibold rounded-lg tap cursor-pointer",
-                      reviewView === id ? "text-ink" : "text-stone-500 hover:text-ink"
-                    )}
-                  >
-                    {reviewView === id && (
-                      <motion.span
-                        layoutId="admin-review-tab"
-                        className="absolute inset-0 rounded-lg bg-white shadow-sm"
-                        transition={navTransition}
-                      />
-                    )}
-                    <span className="relative">{label}</span>
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                layoutId="admin-review-tab"
+                value={reviewView}
+                onChange={setReviewView}
+                className="bg-white"
+                options={[
+                  { value: "gathering", label: "모임별" },
+                  { value: "book", label: "도서별" },
+                  { value: "member", label: "사람별" },
+                ]}
+              />
 
-              {reviews.length === 0 ? <EmptyState text="제출된 독후감이 없습니다." /> : (
+              {reviews.length === 0 ? (
+                <Card><EmptyState icon={<FileText className="w-6 h-6" />} text="아직 제출된 독후감이 없어요." /></Card>
+              ) : (
                 <>
-                  {/* 모임별 */}
                   {reviewView === "gathering" && (
-                    <div className="space-y-4">
+                    <>
                       {meetings.filter((m) => byMeeting.has(String(m.id))).map((m) => {
                         const mrs = byMeeting.get(String(m.id)) ?? [];
                         return (
-                          <div key={m.id} className="border border-sand rounded-xl overflow-hidden">
-                            <div className="bg-parchment px-5 py-3 flex items-center justify-between">
-                              <div>
-                                <p className="font-semibold text-sm text-ink">{m.title}</p>
-                                <p className="text-[11px] text-stone-500 mt-0.5">{m.date} · 독후감 {mrs.length}개</p>
-                              </div>
-                            </div>
-                            <div className="px-4 py-3 space-y-2">
-                              {mrs.map((r) => <ReviewRow key={r.id} r={r} />)}
-                            </div>
-                          </div>
+                          <Card key={m.id} title={m.title} description={`${format(new Date(m.date + "T00:00:00"), "yyyy년 M월 d일", { locale: ko })} · ${mrs.length}편`}>
+                            <div className="-mx-2 md:-mx-3 -mb-2 space-y-1">{mrs.map(reviewRow)}</div>
+                          </Card>
                         );
                       })}
                       {byMeeting.has("__none__") && (
-                        <div className="border border-dashed border-stone-400 rounded-xl overflow-hidden">
-                          <div className="bg-parchment px-5 py-3">
-                            <p className="font-semibold text-sm text-stone-500">모임 미지정</p>
-                          </div>
-                          <div className="px-4 py-3 space-y-2">
-                            {(byMeeting.get("__none__") ?? []).map((r) => <ReviewRow key={r.id} r={r} />)}
-                          </div>
-                        </div>
+                        <Card title="모임 미지정" description={`${byMeeting.get("__none__")!.length}편`}>
+                          <div className="-mx-2 md:-mx-3 -mb-2 space-y-1">{(byMeeting.get("__none__") ?? []).map(reviewRow)}</div>
+                        </Card>
                       )}
-                    </div>
+                    </>
                   )}
 
-                  {/* 도서별 */}
-                  {reviewView === "book" && (
-                    <div className="space-y-4">
-                      {Array.from(byBook.entries()).map(([bookTitle, brs]) => (
-                        <div key={bookTitle} className="border border-sand rounded-xl overflow-hidden">
-                          <div className="bg-parchment px-5 py-3 flex items-center gap-3">
-                            {brs[0]?.books?.cover_url_hires || brs[0]?.books?.cover_url ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={brs[0].books!.cover_url_hires ?? brs[0].books!.cover_url!} alt="" className="w-8 h-11 object-cover rounded-md flex-shrink-0" />
-                            ) : null}
-                            <div>
-                              <p className="font-semibold text-sm text-ink">{bookTitle}</p>
-                              <p className="text-[11px] text-stone-500 mt-0.5">독후감 {brs.length}개</p>
-                            </div>
-                          </div>
-                          <div className="px-4 py-3 space-y-2">
-                            {brs.map((r) => <ReviewRow key={r.id} r={r} />)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  {reviewView === "book" && Array.from(byBook.entries()).map(([bookTitle, brs]) => (
+                    <Card
+                      key={bookTitle}
+                      title={
+                        <span className="flex items-center gap-3">
+                          <Cover url={brs[0]?.books?.cover_url_hires ?? brs[0]?.books?.cover_url ?? null} title={bookTitle} size="sm" />
+                          <span className="min-w-0">
+                            <span className="block truncate">{bookTitle}</span>
+                            <span className="block text-[14px] font-normal text-stone-500 mt-0.5">{brs.length}편</span>
+                          </span>
+                        </span>
+                      }
+                    >
+                      <div className="-mx-2 md:-mx-3 -mb-2 space-y-1">{brs.map(reviewRow)}</div>
+                    </Card>
+                  ))}
 
-                  {/* 참석자별 */}
-                  {reviewView === "member" && (
-                    <div className="space-y-4">
-                      {Array.from(byMember.entries()).sort((a, b) => b[1].length - a[1].length).map(([name, mrs]) => (
-                        <div key={name} className="border border-sand rounded-xl overflow-hidden">
-                          <div className="bg-parchment px-5 py-3 flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-stone-400 flex items-center justify-center flex-shrink-0">
-                              <span className="text-xs font-bold text-bark">{name.slice(0, 2)}</span>
-                            </div>
-                            <div>
-                              <p className="font-semibold text-sm text-ink">{name}</p>
-                              <p className="text-[11px] text-stone-500 mt-0.5">독후감 {mrs.length}개</p>
-                            </div>
-                          </div>
-                          <div className="px-4 py-3 space-y-2">
-                            {mrs.map((r) => <ReviewRow key={r.id} r={r} />)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  {reviewView === "member" && Array.from(byMember.entries()).sort((a, b) => b[1].length - a[1].length).map(([name, mrs]) => (
+                    <Card
+                      key={name}
+                      title={
+                        <span className="flex items-center gap-3">
+                          <Avatar name={name} />
+                          <span>
+                            <span className="block">{name}</span>
+                            <span className="block text-[14px] font-normal text-stone-500 mt-0.5">{mrs.length}편</span>
+                          </span>
+                        </span>
+                      }
+                    >
+                      <div className="-mx-2 md:-mx-3 -mb-2 space-y-1">{mrs.map(reviewRow)}</div>
+                    </Card>
+                  ))}
                 </>
               )}
             </div>
           );
         })()}
 
-        {/* ── 공지사항 ── */}
+        {/* ── 공지 ── */}
         {active === "announcements" && (
-          <div className="space-y-8">
-            <SectionHeader
-              icon={<Megaphone className="w-5 h-5" />}
-              title="공지사항"
-              description="공지사항을 등록하고 관리합니다."
-            />
-            <FormCard title="새 공지 등록">
-              <form onSubmit={addAnn} className="space-y-3">
+          <div className="space-y-4">
+            <PageHeader title="공지" description="멤버들에게 알릴 소식을 올려요." />
+            <Card title="새 공지 쓰기">
+              <form onSubmit={addAnn} className="space-y-5">
                 <Field label="제목">
-                  <Input value={annForm.title} onChange={(e) => setAnnForm((p) => ({ ...p, title: e.target.value }))} />
+                  <Input value={annForm.title} onChange={(e) => setAnnForm((p) => ({ ...p, title: e.target.value }))} placeholder="어떤 소식인가요?" />
                 </Field>
                 <Field label="내용">
-                  <Textarea value={annForm.content} onChange={(e) => setAnnForm((p) => ({ ...p, content: e.target.value }))} rows={3} className="resize-none" />
+                  <Textarea value={annForm.content} onChange={(e) => setAnnForm((p) => ({ ...p, content: e.target.value }))} rows={4} className="resize-none" />
                 </Field>
-                <label className="flex items-center gap-2 cursor-pointer tap">
-                  <input type="checkbox" checked={annForm.is_pinned} onChange={(e) => setAnnForm((p) => ({ ...p, is_pinned: e.target.checked }))}
-                    className="w-4 h-4 rounded border-stone-400 cursor-pointer" />
-                  <span className="text-sm text-stone-700">상단 고정</span>
-                </label>
-                <Button type="submit" className="bg-ink hover:bg-brick tap cursor-pointer">
-                  <Plus className="w-4 h-4 mr-1.5" /> 등록
-                </Button>
+                <Switch
+                  checked={annForm.is_pinned}
+                  onChange={(v) => setAnnForm((p) => ({ ...p, is_pinned: v }))}
+                  label="맨 위에 고정"
+                  description="고정한 공지는 목록 맨 위에 보여요."
+                />
+                <button type="submit" disabled={!annForm.title.trim()} className={btn("primary", "lg", "w-full")}>공지 올리기</button>
               </form>
-            </FormCard>
+            </Card>
 
-            <div>
-              <p className="eyebrow mb-3">등록된 공지 ({announcements.length})</p>
+            <Card title={<>공지 <span className="text-brick tabular-nums">{announcements.length}</span></>}>
               {announcements.length > 0 ? (
-                <div className="bg-white rounded-xl border border-sand divide-y divide-cream">
+                <div className="-mx-2 md:-mx-3">
                   {announcements.map((a) => (
-                    <div key={a.id} className="flex items-start justify-between px-5 py-4 gap-3">
+                    <div key={a.id} className="flex items-start gap-3 px-2 md:px-3 py-3.5 rounded-2xl hover:bg-parchment/60">
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-0.5">
-                          {a.is_pinned && (
-                            <span className="eyebrow px-2 py-0.5 rounded-full bg-brick/10 !text-brick">고정</span>
-                          )}
-                          <span className="font-semibold text-sm text-ink">{a.title}</span>
+                        <div className="flex items-center gap-2">
+                          {a.is_pinned && <Badge tone="brick">고정</Badge>}
+                          <span className="text-[16px] font-semibold text-ink truncate">{a.title}</span>
                         </div>
-                        <p className="text-sm text-stone-600 line-clamp-1">{a.content}</p>
+                        <p className="text-[14px] text-stone-600 line-clamp-2 mt-1 leading-relaxed">{a.content}</p>
                       </div>
-                      <button onClick={() => deleteAnn(a.id)} className="w-9 h-9 flex-shrink-0 inline-flex items-center justify-center text-stone-400 hover:text-red-400 tap cursor-pointer rounded-md hover:bg-red-50">
-                        <Trash2 className="w-3.5 h-3.5" />
+                      <button onClick={() => deleteAnn(a.id)} className={iconBtn("danger", "-mr-1")} aria-label={`${a.title} 삭제`}>
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   ))}
                 </div>
-              ) : <EmptyState text="등록된 공지가 없습니다." />}
-            </div>
+              ) : <EmptyState icon={<Megaphone className="w-6 h-6" />} text="아직 올린 공지가 없어요." />}
+            </Card>
           </div>
         )}
 
         {/* ── 토론 질문 AI ── */}
         {active === "discussion" && (
-          <div className="space-y-8">
-            <SectionHeader
-              icon={<Sparkles className="w-5 h-5" />}
-              title="토론 질문 AI"
-              description="모임·독후감을 선택하고 AI로 토론 질문을 생성합니다."
-            />
+          <div className="space-y-4">
+            <PageHeader title="토론 질문 AI" description="모임과 독후감을 고르면 AI가 토론 질문을 만들어줘요." />
             <AdminDiscussionGenerator meetings={meetings as any} discussions={discussions as any} />
           </div>
         )}
 
-        {/* ── PDF 생성 ── */}
+        {/* ── PDF ── */}
         {active === "pdf" && <PdfSection meetings={meetings} />}
         </div>
       </main>
 
-      {/* ── 새 모임 등록 - 책 선택 모달 ── */}
+      {/* ── 새 모임 등록 - 책 선택 ── */}
       <BookPickerModal
         open={newMeetingBookModalOpen}
         books={books}
@@ -1607,10 +1372,40 @@ export default function AdminDashboard() {
         onClose={() => setNewMeetingBookModalOpen(false)}
       />
 
-      {/* ── 모바일 하단 내비게이션 ── */}
-      <MobileTabBar active={active} onSelect={handleSetActive} transition={navTransition} />
+      {/* ── 모바일 하단 탭 바 + 전체 메뉴 ── */}
+      <MobileTabBar active={active} onSelect={handleSetActive} onMore={() => setMoreOpen(true)} transition={navTransition} />
+      <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
+        <DialogContent className={cn(SHEET, "sm:max-w-sm flex flex-col")}>
+          <DialogHeader>
+            <DialogTitle>전체</DialogTitle>
+          </DialogHeader>
+          <nav className="-mx-2 min-h-0 overflow-y-auto" aria-label="전체 메뉴">
+            {MENU.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => { handleSetActive(id); setMoreOpen(false); }}
+                aria-current={active === id ? "page" : undefined}
+                className={cn(
+                  "w-full flex items-center gap-3.5 px-2 py-1.5 rounded-2xl text-left tap cursor-pointer hover:bg-parchment/70",
+                  active === id ? "text-brick" : "text-ink"
+                )}
+              >
+                <span className={cn("w-10 h-10 rounded-xl flex items-center justify-center", active === id ? "bg-brick/10" : "bg-parchment text-stone-600")}>
+                  <Icon className="w-5 h-5" />
+                </span>
+                <span className="flex-1 text-[16px] font-semibold">{label}</span>
+                <ChevronRight className="w-5 h-5 text-stone-400" />
+              </button>
+            ))}
+          </nav>
+          <button type="button" onClick={logout} className={btn("gray", "md", "w-full flex-shrink-0")}>
+            <LogOut className="w-4 h-4" /> 로그아웃
+          </button>
+        </DialogContent>
+      </Dialog>
     </div>
-    </>
+    </SkeletonTheme>
   );
 }
 
@@ -1623,60 +1418,324 @@ function useAccordionTransition() {
 }
 
 // ── 모바일 하단 탭 바 ──
-// 메뉴가 9개라 한 화면에 다 들어가지 않는다. 가로 스크롤은 유지하되
-// (1) 선택된 탭을 항상 가운데로 끌어오고 (2) 어디에 있는지 표시자로 보여준다.
+// 메뉴 아홉 개를 다 늘어놓지 않는다. 자주 쓰는 넷만 두고 나머지는 '전체'에 담는다.
+const TAB_IDS = ["dashboard", "meetings", "books", "reviews"] as const satisfies readonly SectionId[];
+
 function MobileTabBar({
-  active, onSelect, transition,
+  active, onSelect, onMore, transition,
 }: {
   active: SectionId;
   onSelect: (id: SectionId) => void;
+  onMore: () => void;
   transition: object;
 }) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const itemRefs = useRef<Partial<Record<SectionId, HTMLButtonElement | null>>>({});
-  const reduceMotion = useReducedMotion();
-
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    const item = itemRefs.current[active];
-    if (!scroller || !item) return;
-    const left = item.offsetLeft - (scroller.clientWidth - item.clientWidth) / 2;
-    scroller.scrollTo({ left, behavior: reduceMotion ? "auto" : "smooth" });
-  }, [active, reduceMotion]);
-
+  const inMore = !(TAB_IDS as readonly SectionId[]).includes(active);
+  const tabs = [
+    ...TAB_IDS.map((id) => {
+      const m = MENU.find((x) => x.id === id)!;
+      return { key: id as string, label: m.label, Icon: m.icon, on: active === id, onClick: () => onSelect(id) };
+    }),
+    { key: "more", label: "전체", Icon: LayoutGrid, on: inMore, onClick: onMore },
+  ];
   return (
     <nav
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-ink/95 supports-[backdrop-filter]:bg-ink/85 backdrop-blur-lg border-t border-white/10 pb-safe"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/90 supports-[backdrop-filter]:bg-white/80 backdrop-blur-xl border-t border-sand/70 pb-safe"
       aria-label="관리자 메뉴"
     >
-      <div ref={scrollerRef} className="flex overflow-x-auto scrollbar-none">
-        {MENU.map(({ id, label, icon: Icon }) => {
-          const on = active === id;
-          return (
-            <button
-              key={id}
-              ref={(el) => { itemRefs.current[id] = el; }}
-              onClick={() => onSelect(id)}
-              aria-current={on ? "page" : undefined}
-              className={cn(
-                "relative flex flex-col items-center justify-center gap-1 px-3 pt-3 pb-2 flex-1 min-w-[68px] min-h-[56px] text-[10px] font-medium tap cursor-pointer whitespace-nowrap",
-                on ? "text-brick-300" : "text-white/45"
-              )}
-            >
-              {on && (
-                <motion.span
-                  layoutId="admin-tabbar-active"
-                  className="absolute inset-x-2 top-0 h-0.5 rounded-full bg-brick-300"
-                  transition={transition}
-                />
-              )}
-              <Icon className="flex-shrink-0" style={{ width: 19, height: 19 }} />
-              {label}
-            </button>
-          );
-        })}
+      <div className="flex">
+        {tabs.map(({ key, label, Icon, on, onClick }) => (
+          <button
+            key={key}
+            onClick={onClick}
+            aria-current={on ? "page" : undefined}
+            className={cn(
+              "relative flex-1 flex flex-col items-center justify-center gap-1 pt-2.5 pb-2 min-h-[58px] text-[11px] font-semibold tap cursor-pointer",
+              on ? "text-ink" : "text-stone-400"
+            )}
+          >
+            {on && (
+              <motion.span
+                layoutId="admin-tabbar-active"
+                className="absolute top-0 h-[3px] w-6 rounded-full bg-brick"
+                transition={transition}
+              />
+            )}
+            <Icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 2} />
+            {label}
+          </button>
+        ))}
       </div>
     </nav>
+  );
+}
+
+// ── 작은 조각들 ──
+
+function Cover({ url, title, size = "md" }: { url: string | null | undefined; title: string; size?: "sm" | "md" }) {
+  return (
+    <div className={cn(
+      "flex-shrink-0 rounded-lg overflow-hidden bg-parchment shadow-[0_1px_4px_rgba(28,26,23,0.12)]",
+      size === "md" ? "w-11 h-16" : "w-9 h-[52px]"
+    )}>
+      {url
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={url} alt={title} className="w-full h-full object-cover" />
+        : <div className="w-full h-full flex items-center justify-center"><BookCopy className="w-4 h-4 text-stone-400" /></div>}
+    </div>
+  );
+}
+
+function CoverStack({ books }: { books: BookBasic[] }) {
+  if (books.length === 0) {
+    return (
+      <div className="w-11 h-16 rounded-lg bg-white flex items-center justify-center flex-shrink-0">
+        <BookCopy className="w-4 h-4 text-stone-400" />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-shrink-0">
+      {books.slice(0, 3).map((b, i) => (
+        <div key={b.id} className={cn(i > 0 && "-ml-5")} style={{ zIndex: 3 - i }}>
+          <Cover url={b.cover_url_hires ?? b.cover_url} title={b.title} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Avatar({ name }: { name: string }) {
+  return (
+    <span className="w-10 h-10 rounded-full bg-brick/10 text-brick flex items-center justify-center text-[15px] font-bold flex-shrink-0">
+      {name[0]}
+    </span>
+  );
+}
+
+function DateTile({ date, highlight }: { date: string; highlight?: boolean }) {
+  const d = new Date(date + "T00:00:00");
+  return (
+    <div className={cn(
+      "w-12 h-12 rounded-2xl flex flex-col items-center justify-center flex-shrink-0",
+      highlight ? "bg-brick/10 text-brick" : "bg-parchment text-stone-600"
+    )}>
+      <span className="text-[10px] font-semibold leading-none opacity-80">{format(d, "M월")}</span>
+      <span className="text-[17px] font-bold leading-none mt-1">{format(d, "d")}</span>
+    </div>
+  );
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={cn(
+        "inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-[14px] font-semibold tap cursor-pointer",
+        on ? "bg-brick/10 text-brick ring-1 ring-inset ring-brick/40" : "bg-parchment text-stone-700 hover:bg-sand/60"
+      )}
+    >
+      {on && <Check className="w-4 h-4" />}
+      {children}
+    </button>
+  );
+}
+
+function ColorSwatch({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="relative w-12 h-12 rounded-[14px] bg-parchment flex items-center justify-center flex-shrink-0 cursor-pointer tap" title="색상 선택">
+      <span className="w-5 h-5 rounded-full" style={{ backgroundColor: value }} />
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer" aria-label="색상 선택" />
+    </label>
+  );
+}
+
+/** 고른 책 목록 + 더 고르기 버튼. 새 모임 폼과 모임 상세에서 같이 쓴다. */
+function BookChips({ books, onRemove, onOpen }: { books: { id: number; title: string }[]; onRemove: (id: number) => void; onOpen: () => void }) {
+  return (
+    <div className="space-y-2">
+      {books.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {books.map((b) => (
+            <span key={b.id} className="inline-flex items-center gap-1 h-9 pl-3.5 pr-1.5 rounded-full bg-brick/10 text-brick text-[14px] font-semibold max-w-full">
+              <span className="truncate">{b.title}</span>
+              <button type="button" onClick={() => onRemove(b.id)} className="w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-brick/15 cursor-pointer tap" aria-label={`${b.title} 빼기`}>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <button type="button" onClick={onOpen} className="toss-field w-full flex items-center justify-between text-left cursor-pointer tap">
+        <span className="text-stone-500">{books.length > 0 ? "책 더 고르기" : "책을 골라주세요"}</span>
+        <ChevronRight className="w-5 h-5 text-stone-400" />
+      </button>
+    </div>
+  );
+}
+
+function BookSearchField({
+  value, onChange, onFocus, onClear, open, searching, results, onPick,
+}: {
+  value: string;
+  onChange: (q: string) => void;
+  onFocus: () => void;
+  onClear: () => void;
+  open: boolean;
+  searching: boolean;
+  results: SearchHit[];
+  onPick: (hit: SearchHit) => void;
+}) {
+  return (
+    <Field label="책 찾기">
+      <div className="relative">
+        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-500 pointer-events-none" />
+        <Input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onFocus={onFocus}
+          placeholder="제목이나 저자로 검색"
+          className="!pl-12 !pr-11"
+        />
+        {value && (
+          <button type="button" onClick={onClear} className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-stone-400/40 text-white inline-flex items-center justify-center cursor-pointer tap" aria-label="검색어 지우기">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+        {open && (searching || results.length > 0) && (
+          <div className="absolute z-50 w-full mt-2 bg-white rounded-2xl shadow-[0_12px_40px_-8px_rgba(28,26,23,0.25)] overflow-hidden">
+            {searching ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-[14px] text-stone-500">
+                <Loader2 className="w-4 h-4 animate-spin" /> 찾는 중
+              </div>
+            ) : (
+              <ul className="max-h-72 overflow-y-auto p-1.5">
+                {results.map((b, i) => (
+                  <li key={i}>
+                    <button type="button" onClick={() => onPick(b)} className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-parchment text-left tap cursor-pointer">
+                      <Cover url={b.thumbnail} title={b.title} size="sm" />
+                      <div className="min-w-0">
+                        <p className="text-[15px] font-semibold text-ink truncate">{b.title}</p>
+                        <p className="text-[13px] text-stone-500 truncate">{b.authors.join(", ")}</p>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </Field>
+  );
+}
+
+function SourceLoading() {
+  return (
+    <div className="rounded-2xl bg-parchment px-4 py-3.5 text-[14px] text-stone-600 flex items-center gap-2.5">
+      <Loader2 className="w-4 h-4 animate-spin text-stone-500" />
+      교보·네이버·Google Books에서 정보를 가져오고 있어요
+    </div>
+  );
+}
+
+const COVER_SOURCES: { key: CoverKey; label: string }[] = [
+  { key: "kyobo", label: "교보" },
+  { key: "naver", label: "네이버" },
+  { key: "google", label: "Google" },
+  { key: "kakao", label: "카카오" },
+];
+const DESC_SOURCES: { key: SourceKey; label: string }[] = [
+  { key: "naver", label: "네이버" },
+  { key: "google", label: "Google" },
+  { key: "kakao", label: "카카오" },
+];
+
+/** 여러 출처에서 가져온 표지·소개 중 하나씩 고른다. */
+function SourcePicker({
+  sources, cover, desc, onPick,
+}: {
+  sources: BookSources;
+  cover: CoverKey;
+  desc: SourceKey;
+  onPick: (cover: CoverKey, desc: SourceKey, coverUrl: string, description: string) => void;
+}) {
+  const getImg = (k: CoverKey) =>
+    k === "kakao" ? sources.kakao.thumbnail : k === "kyobo" ? sources.kyobo?.hiresUrl ?? null : sources[k]?.hiresUrl ?? null;
+  const getDesc = (k: SourceKey) => (k === "kakao" ? sources.kakao.description : sources[k]?.description ?? null);
+  const pick = (c: CoverKey, d: SourceKey) => onPick(c, d, c === "kakao" ? "" : getImg(c) ?? "", getDesc(d) ?? "");
+
+  return (
+    <div className="rounded-2xl bg-parchment p-4 space-y-4">
+      <div>
+        <p className="text-[13px] font-semibold text-stone-600 mb-2.5">표지</p>
+        <div className="flex gap-2.5">
+          {COVER_SOURCES.map(({ key, label }) => {
+            const url = getImg(key);
+            const selected = cover === key;
+            const keyMissing = key === "naver" && sources.naverKeyMissing;
+            return (
+              <button
+                key={key}
+                type="button"
+                disabled={keyMissing}
+                onClick={() => pick(key, desc)}
+                aria-pressed={selected}
+                className={cn(
+                  "flex flex-col items-center gap-1.5 p-1.5 rounded-xl tap",
+                  keyMissing ? "opacity-40 cursor-not-allowed" : "cursor-pointer",
+                  selected ? "bg-white ring-2 ring-brick" : "hover:bg-white/70"
+                )}
+              >
+                {url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={url} alt={label} className="w-12 h-[68px] object-cover rounded-md shadow-sm" />
+                ) : (
+                  <div className="w-12 h-[68px] rounded-md bg-sand flex items-center justify-center text-[11px] text-stone-500 text-center leading-tight px-1">
+                    {keyMissing ? "키 없음" : "없음"}
+                  </div>
+                )}
+                <span className={cn("text-[12px] font-semibold", selected ? "text-brick" : "text-stone-500")}>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div>
+        <p className="text-[13px] font-semibold text-stone-600 mb-2.5">소개</p>
+        <div className="flex flex-col gap-1.5">
+          {DESC_SOURCES.map(({ key, label }) => {
+            const text = getDesc(key);
+            const selected = desc === key;
+            const keyMissing = key === "naver" && sources.naverKeyMissing;
+            return (
+              <button
+                key={key}
+                type="button"
+                disabled={keyMissing}
+                onClick={() => pick(cover, key)}
+                aria-pressed={selected}
+                className={cn(
+                  "flex items-baseline gap-2.5 text-left px-3.5 py-2.5 rounded-xl bg-white text-[13px] tap",
+                  keyMissing ? "opacity-40 cursor-not-allowed" : "cursor-pointer",
+                  selected ? "ring-2 ring-brick" : "hover:ring-1 hover:ring-sand"
+                )}
+              >
+                <span className={cn("font-semibold flex-shrink-0", selected ? "text-brick" : "text-stone-600")}>{label}</span>
+                {keyMissing
+                  ? <span className="text-stone-500">API 키 없음 (NAVER_CLIENT_ID/SECRET)</span>
+                  : text
+                    ? <span className="text-stone-700 line-clamp-1">{text}</span>
+                    : key === "naver" && sources.naverError
+                      ? <span className="text-brick line-clamp-1" title={sources.naverError}>오류: {sources.naverError}</span>
+                      : <span className="text-stone-400">없음</span>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1699,113 +1758,56 @@ function BookPickerModal({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-xl max-h-[80vh] flex flex-col gap-4">
+      <DialogContent className={cn(SHEET, "sm:max-w-xl max-h-[85vh] flex flex-col")}>
         <DialogHeader>
-          <DialogTitle>책 선택 (복수 선택 가능)</DialogTitle>
+          <DialogTitle>어떤 책을 읽나요?</DialogTitle>
         </DialogHeader>
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-600" />
-          <Input
-            className="pl-9"
-            placeholder="제목 또는 저자로 검색..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            autoFocus
-          />
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-500 pointer-events-none" />
+          <Input className="!pl-12" placeholder="제목이나 저자로 검색" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
         </div>
-        <div className="flex-1 overflow-y-auto min-h-0">
+        <div className="flex-1 overflow-y-auto min-h-0 -mx-2">
           {filtered.length === 0 ? (
-            <p className="text-sm text-stone-600 text-center py-8">검색 결과가 없습니다.</p>
+            <EmptyState text="검색 결과가 없어요." />
           ) : (
-            <div className="grid grid-cols-2 gap-2 pb-1">
-              {filtered.map((b) => {
-                const isSelected = selectedBookIds.includes(b.id);
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => onSelect(b.id)}
-                    className={cn(
-                      "relative flex items-start gap-3 p-3 rounded-xl border text-left tap cursor-pointer",
-                      isSelected
-                        ? "border-brick bg-brick/5 ring-1 ring-brick/30"
-                        : "border-sand hover:border-stone-400 bg-white"
-                    )}
-                  >
-                    <div className="w-10 h-14 flex-shrink-0 rounded overflow-hidden bg-cream shadow-sm">
-                      {b.cover_url_hires ?? b.cover_url
-                        ? <img src={b.cover_url_hires ?? b.cover_url!} alt={b.title} className="w-full h-full object-cover" />
-                        : <div className="w-full h-full flex items-center justify-center"><BookCopy className="w-4 h-4 text-stone-400" /></div>}
-                    </div>
-                    <div className="flex-1 min-w-0 pr-5">
-                      <p className="text-sm font-semibold text-ink leading-snug line-clamp-2">{b.title}</p>
-                      <p className="text-xs text-stone-600 mt-0.5 truncate">{b.author}</p>
-                    </div>
-                    {isSelected && (
-                      <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-brick flex items-center justify-center">
-                        <Check className="w-3 h-3 text-white" />
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            filtered.map((b) => {
+              const isSelected = selectedBookIds.includes(b.id);
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => onSelect(b.id)}
+                  aria-pressed={isSelected}
+                  className="w-full flex items-center gap-3.5 px-2 py-2.5 rounded-2xl text-left tap cursor-pointer hover:bg-parchment/70"
+                >
+                  <Cover url={b.cover_url_hires ?? b.cover_url} title={b.title} />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[15px] font-semibold text-ink leading-snug line-clamp-2">{b.title}</p>
+                    <p className="text-[13px] text-stone-500 mt-0.5 truncate">{b.author}</p>
+                  </div>
+                  <span className={cn(
+                    "w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-colors",
+                    isSelected ? "bg-brick text-white" : "bg-parchment text-transparent"
+                  )}>
+                    <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                  </span>
+                </button>
+              );
+            })
           )}
         </div>
-        <div className="pt-2 border-t border-cream flex justify-end items-center">
-          <Button variant="outline" onClick={onClose} className="cursor-pointer tap">확인</Button>
-        </div>
+        <button type="button" onClick={onClose} className={btn("primary", "lg", "w-full")}>
+          {selectedBookIds.length > 0 ? `${selectedBookIds.length}권 골랐어요` : "닫기"}
+        </button>
       </DialogContent>
     </Dialog>
-  );
-}
-
-// ── Shared UI helpers ──
-
-function SectionHeader({ icon, title, description }: { icon: React.ReactNode; title: string; description: string }) {
-  return (
-    <div className="flex items-start gap-3 pb-2 border-b border-sand">
-      <div className="w-9 h-9 rounded-lg bg-ink flex items-center justify-center text-white flex-shrink-0 mt-0.5">
-        {icon}
-      </div>
-      <div>
-        <h2 className="text-lg font-semibold text-ink">{title}</h2>
-        <p className="text-sm text-stone-600 mt-0.5">{description}</p>
-      </div>
-    </div>
-  );
-}
-
-function FormCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="bg-white rounded-xl border border-sand p-5">
-      <h3 className="eyebrow mb-4">{title}</h3>
-      {children}
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <Label className="text-xs font-semibold text-stone-700">{label}</Label>
-      {children}
-    </div>
-  );
-}
-
-function EmptyState({ text }: { text: string }) {
-  return (
-    <div className="bg-white/60 rounded-xl border border-dashed border-stone-400 px-6 py-8 text-center">
-      <p className="text-sm text-stone-600">{text}</p>
-    </div>
   );
 }
 
 function SavedIndicator({ saved }: { saved: boolean }) {
   return (
     <span className={cn(
-      "flex items-center gap-1 text-xs text-pine transition-opacity duration-500",
+      "inline-flex items-center gap-1 text-[12px] font-semibold text-pine transition-opacity duration-500",
       saved ? "opacity-100" : "opacity-0"
     )}>
       <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1814,11 +1816,34 @@ function SavedIndicator({ saved }: { saved: boolean }) {
   );
 }
 
+/** 펼친 행 안쪽 패널. 옅은 면 위라 입력칸은 흰색으로 뒤집힌다(.toss-inset). */
+function ExpandPanel({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const rowMotion = useAccordionTransition();
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          key="panel"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={rowMotion}
+          className="overflow-hidden"
+        >
+          <div className="toss-inset mx-2 md:mx-3 mb-3 mt-1 p-4 md:p-5 rounded-2xl bg-parchment space-y-5">
+            {children}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 // ── Meeting row ──
 function MeetingAdminRow({
-  meeting, members, books, onDelete, onSaveInfo, onSaveSummary, onSaveAttendees, onSaveBooks,
+  meeting, members, books, upcoming, onDelete, onSaveInfo, onSaveSummary, onSaveAttendees, onSaveBooks,
 }: {
-  meeting: Meeting; members: Member[]; books: Book[];
+  meeting: Meeting; members: Member[]; books: Book[]; upcoming: boolean;
   onDelete: () => void;
   onSaveInfo: (fields: { title?: string; date?: string }) => Promise<void>;
   onSaveSummary: (s: string) => Promise<void>;
@@ -1826,7 +1851,6 @@ function MeetingAdminRow({
   onSaveBooks: (bookIds: number[]) => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const rowMotion = useAccordionTransition();
   const [currentTitle, setCurrentTitle] = useState(meeting.title);
   const [currentDate, setCurrentDate] = useState(meeting.date);
   const [summary, setSummary] = useState("");
@@ -1883,121 +1907,62 @@ function MeetingAdminRow({
   const currentBooks = books.filter((b) => currentBookIds.includes(b.id));
 
   return (
-    <div className="bg-white rounded-xl border border-sand overflow-visible">
-      <div className="flex items-center gap-3 px-4 py-3">
-        <button
-          className="flex-1 text-left flex items-center gap-3 cursor-pointer min-w-0 tap"
-          onClick={() => setExpanded((p) => !p)}
-          aria-expanded={expanded}
-        >
-          <div className="w-2 h-2 rounded-full bg-brick flex-shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <span className="font-medium text-sm text-ink truncate">{currentTitle}</span>
-              <span className="text-xs text-stone-600 flex-shrink-0">
-                {format(new Date(currentDate + "T00:00:00"), "M/d (EEE)", { locale: ko })}
-              </span>
-            </div>
-            <div className="flex items-center gap-1 mt-1 overflow-hidden">
-              {currentBooks.length > 0
-                ? currentBooks.map((b) => <span key={b.id} className="text-[10px] px-2 py-0.5 rounded-full bg-cream text-stone-600 truncate max-w-[10rem] flex-shrink-0">{b.title}</span>)
-                : <span className="text-[10px] text-stone-400 flex-shrink-0">책 미지정</span>}
-            </div>
-          </div>
-        </button>
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button onClick={() => setExpanded((p) => !p)} aria-expanded={expanded} aria-label="상세 열기" className="w-9 h-9 inline-flex items-center justify-center hover:bg-cream rounded-md cursor-pointer text-stone-600 tap">
-            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-          <button onClick={onDelete} className="w-9 h-9 inline-flex items-center justify-center hover:bg-red-50 rounded-md cursor-pointer text-stone-400 hover:text-red-400 tap">
-            <Trash2 className="w-4 h-4" />
-          </button>
+    <div>
+      <button
+        type="button"
+        className="w-full flex items-center gap-3.5 px-2 md:px-3 py-3 rounded-2xl hover:bg-parchment/60 text-left cursor-pointer tap"
+        onClick={() => setExpanded((p) => !p)}
+        aria-expanded={expanded}
+      >
+        <DateTile date={currentDate} highlight={upcoming} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[16px] font-semibold text-ink truncate">{currentTitle}</p>
+          <p className="text-[13px] text-stone-500 truncate mt-0.5">
+            {format(new Date(currentDate + "T00:00:00"), "EEE요일", { locale: ko })}
+            {" · "}
+            {currentBooks.length > 0 ? currentBooks.map((b) => b.title).join(", ") : "책 미정"}
+          </p>
         </div>
-      </div>
+        <ChevronDown className={cn("w-5 h-5 text-stone-400 flex-shrink-0 transition-transform duration-200", expanded && "rotate-180")} />
+      </button>
 
-      <AnimatePresence initial={false}>
-      {expanded && (
-        <motion.div
-          key="panel"
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1 }}
-          exit={{ height: 0, opacity: 0 }}
-          transition={rowMotion}
-          className="overflow-hidden"
-        >
-        <div className="border-t border-cream px-4 py-4 bg-linen space-y-5 rounded-b-xl">
-          {/* 모임명 + 날짜 */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="eyebrow">모임 정보</p>
-              <SavedIndicator saved={infoSaved} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px] gap-2">
-              <Input
-                value={currentTitle}
-                onChange={(e) => { setCurrentTitle(e.target.value); debouncedSaveInfo(e.target.value, currentDate); }}
-                placeholder="모임 이름"
-                className="text-sm bg-white"
-              />
-              <DatePicker
-                value={currentDate}
-                onChange={(v) => { setCurrentDate(v); debouncedSaveInfo(currentTitle, v); }}
-              />
-            </div>
-          </div>
-
-          {/* 책 선택 */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="eyebrow">읽는 책</p>
-              <SavedIndicator saved={bookSaved} />
-            </div>
-            {currentBooks.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {currentBooks.map((b) => (
-                  <span key={b.id} className="flex items-center gap-1 text-xs bg-cream text-ink rounded-full px-2.5 py-1">
-                    {b.title}
-                    <button type="button" onClick={() => handleBookToggle(b.id)} className="text-stone-600 hover:text-ink cursor-pointer ml-0.5 tap">✕</button>
-                  </span>
-                ))}
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => setBookModalOpen(true)}
-              className="w-full flex items-center gap-2.5 border rounded-lg px-3 py-2.5 text-sm text-left hover:bg-white tap cursor-pointer bg-white/60"
-            >
-              <span className="text-stone-600 text-xs">{currentBooks.length > 0 ? "책 추가..." : "책 선택 (클릭하여 변경)"}</span>
-            </button>
-          </div>
-
-          {/* 참석자 */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="eyebrow">참석자</p>
-              <SavedIndicator saved={attendeesSaved} />
-            </div>
-            <MemberMultiSelect members={members} selected={currentAttendees} onChange={handleAttendeesChange} />
-          </div>
-
-          {/* 요약 */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="eyebrow">모임 요약</p>
-              <SavedIndicator saved={summarySaved} />
-            </div>
-            <Textarea
-              value={summary}
-              onChange={(e) => { setSummary(e.target.value); debouncedSaveSummary(e.target.value); }}
-              placeholder="모임 요약 입력..."
-              rows={2}
-              className="text-xs resize-none bg-white"
+      <ExpandPanel open={expanded}>
+        <Field label="모임 정보" hint={<SavedIndicator saved={infoSaved} />}>
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_200px] gap-2">
+            <Input
+              value={currentTitle}
+              onChange={(e) => { setCurrentTitle(e.target.value); debouncedSaveInfo(e.target.value, currentDate); }}
+              placeholder="모임 이름"
+              aria-label="모임 이름"
             />
+            <DatePicker value={currentDate} onChange={(v) => { setCurrentDate(v); debouncedSaveInfo(currentTitle, v); }} />
           </div>
+        </Field>
+
+        <Field label="읽는 책" hint={<SavedIndicator saved={bookSaved} />}>
+          <BookChips books={currentBooks} onRemove={handleBookToggle} onOpen={() => setBookModalOpen(true)} />
+        </Field>
+
+        <Field label="참석자" hint={<SavedIndicator saved={attendeesSaved} />}>
+          <MemberMultiSelect members={members} selected={currentAttendees} onChange={handleAttendeesChange} inset />
+        </Field>
+
+        <Field label="모임 요약" hint={<SavedIndicator saved={summarySaved} />}>
+          <Textarea
+            value={summary}
+            onChange={(e) => { setSummary(e.target.value); debouncedSaveSummary(e.target.value); }}
+            placeholder="오늘 모임은 어땠나요?"
+            rows={3}
+            className="resize-none"
+          />
+        </Field>
+
+        <div className="flex justify-end pt-1">
+          <button type="button" onClick={onDelete} className={btn("danger", "sm", "bg-white")}>
+            <Trash2 className="w-3.5 h-3.5" /> 모임 삭제
+          </button>
         </div>
-        </motion.div>
-      )}
-      </AnimatePresence>
+      </ExpandPanel>
 
       <BookPickerModal
         open={bookModalOpen}
@@ -2019,7 +1984,6 @@ function BookAdminRow({
   onSave: (updates: Partial<Book & { description: string }>) => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const rowMotion = useAccordionTransition();
   const [form, setForm] = useState({
     title: book.title, author: book.author,
     cover_url: book.cover_url ?? "", description: book.description ?? "",
@@ -2048,76 +2012,49 @@ function BookAdminRow({
   }
 
   return (
-    <div className="bg-white rounded-xl border border-sand overflow-visible">
-      <div className="flex items-center gap-3 px-4 py-3">
-        <div className="w-9 h-[52px] flex-shrink-0 rounded-md overflow-hidden bg-cream shadow-sm">
-          {book.cover_url_hires ?? book.cover_url
-            ? <img src={book.cover_url_hires ?? book.cover_url!} alt={book.title} className="w-full h-full object-cover" />
-            : <div className="w-full h-full flex items-center justify-center"><BookCopy className="w-4 h-4 text-stone-400" /></div>}
-        </div>
+    <div>
+      <button
+        type="button"
+        onClick={() => setExpanded((p) => !p)}
+        aria-expanded={expanded}
+        className="w-full flex items-center gap-3.5 px-2 md:px-3 py-2.5 rounded-2xl hover:bg-parchment/60 text-left cursor-pointer tap"
+      >
+        <Cover url={book.cover_url_hires ?? book.cover_url} title={book.title} />
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-medium text-sm text-ink truncate">{book.title}</span>
-            <span className="text-xs text-stone-600">{book.author}</span>
+          <p className="text-[16px] font-semibold text-ink truncate">{book.title}</p>
+          <p className="flex items-center gap-2 mt-1 min-w-0">
+            <span className="text-[13px] text-stone-500 truncate">{book.author}</span>
             {cat && (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: cat.color + "22", color: cat.color }}>
+              <span className="text-[12px] font-semibold px-2 h-5 inline-flex items-center rounded-md flex-shrink-0" style={{ backgroundColor: cat.color + "1f", color: cat.color }}>
                 {cat.name}
               </span>
             )}
-          </div>
+          </p>
         </div>
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button onClick={() => setExpanded((p) => !p)} aria-expanded={expanded} aria-label="상세 열기"
-            className="w-9 h-9 inline-flex items-center justify-center hover:bg-cream rounded-md cursor-pointer text-stone-600 tap">
-            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-          <button onClick={onDelete}
-            className="w-9 h-9 inline-flex items-center justify-center hover:bg-red-50 rounded-md cursor-pointer text-stone-400 hover:text-red-400 tap">
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+        <ChevronDown className={cn("w-5 h-5 text-stone-400 flex-shrink-0 transition-transform duration-200", expanded && "rotate-180")} />
+      </button>
 
-      <AnimatePresence initial={false}>
-      {expanded && (
-        <motion.div
-          key="panel"
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1 }}
-          exit={{ height: 0, opacity: 0 }}
-          transition={rowMotion}
-          className="overflow-hidden"
-        >
-        <div className="border-t border-cream px-4 py-4 bg-linen space-y-3 rounded-b-xl">
-          <div className="flex items-center justify-end h-5">
-            <SavedIndicator saved={saved} />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-stone-600">제목</Label>
-              <Input value={form.title} onChange={(e) => updateForm({ title: e.target.value })} className="h-8 text-xs bg-white" />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-stone-600">저자</Label>
-              <Input value={form.author} onChange={(e) => updateForm({ author: e.target.value })} className="h-8 text-xs bg-white" />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-stone-600">표지 URL</Label>
-            <Input value={form.cover_url} onChange={(e) => updateForm({ cover_url: e.target.value })} className="h-8 text-xs bg-white" placeholder="https://..." />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-stone-600">소개</Label>
-            <Textarea value={form.description} onChange={(e) => updateForm({ description: e.target.value })} rows={2} className="text-xs resize-none bg-white" />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-stone-600">카테고리</Label>
-            <CategorySelect categories={categories} value={form.category_id} onChange={(v) => updateForm({ category_id: v })} />
-          </div>
+      <ExpandPanel open={expanded}>
+        <div className="flex justify-end h-4 -mb-3"><SavedIndicator saved={saved} /></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-3">
+          <Field label="제목"><Input value={form.title} onChange={(e) => updateForm({ title: e.target.value })} /></Field>
+          <Field label="저자"><Input value={form.author} onChange={(e) => updateForm({ author: e.target.value })} /></Field>
         </div>
-        </motion.div>
-      )}
-      </AnimatePresence>
+        <Field label="표지 URL">
+          <Input value={form.cover_url} onChange={(e) => updateForm({ cover_url: e.target.value })} placeholder="https://..." />
+        </Field>
+        <Field label="소개">
+          <Textarea value={form.description} onChange={(e) => updateForm({ description: e.target.value })} rows={3} className="resize-none" />
+        </Field>
+        <Field label="카테고리">
+          <CategorySelect categories={categories} value={form.category_id} onChange={(v) => updateForm({ category_id: v })} />
+        </Field>
+        <div className="flex justify-end pt-1">
+          <button type="button" onClick={onDelete} className={btn("danger", "sm", "bg-white")}>
+            <Trash2 className="w-3.5 h-3.5" /> 도서 삭제
+          </button>
+        </div>
+      </ExpandPanel>
     </div>
   );
 }
@@ -2139,60 +2076,53 @@ function AttendeeOrderItem({
       layout
       layoutId={name}
       initial={{ opacity: 0, y: -6 }}
-      animate={{ opacity: on ? 1 : 0.4, y: 0 }}
+      animate={{ opacity: on ? 1 : 0.45, y: 0 }}
       exit={{ opacity: 0, y: 6 }}
-      whileDrag={{ scale: 1.02, boxShadow: "0 6px 20px rgba(0,0,0,0.1)", zIndex: 50 }}
+      whileDrag={{ scale: 1.02, boxShadow: "0 10px 28px rgba(28,26,23,0.14)", zIndex: 50 }}
       transition={{ layout: { type: "spring", stiffness: 400, damping: 30 }, opacity: { duration: 0.15 } }}
-      className={cn(
-        "flex items-center gap-2 px-3 py-2 rounded-lg border bg-white select-none",
-        "border-sand"
-      )}
+      className="flex items-center gap-2 pl-2 pr-3 h-14 rounded-2xl bg-parchment select-none"
       style={{ position: "relative" }}
       as="div"
     >
       <span
         onPointerDown={(e) => controls.start(e)}
-        className="touch-none cursor-grab active:cursor-grabbing text-stone-400 hover:text-stone-600 flex-shrink-0"
+        className="touch-none cursor-grab active:cursor-grabbing text-stone-400 hover:text-stone-600 flex-shrink-0 w-8 h-10 flex items-center justify-center"
+        aria-hidden
       >
         <GripVertical className="w-4 h-4" />
       </span>
-      <span className="w-5 text-center text-[11px] font-mono text-stone-600 flex-shrink-0">
-        {pos ?? "—"}
+      <span className={cn(
+        "w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-bold flex-shrink-0 tabular-nums",
+        pos ? "bg-brick text-white" : "bg-white text-stone-400"
+      )}>
+        {pos ?? "–"}
       </span>
-      <span className="flex-1 text-sm font-medium text-ink">{name}</span>
-      <div className="flex gap-0.5 flex-shrink-0">
-        <button
-          type="button"
-          onClick={onMoveUp}
-          disabled={isFirst}
-          className="p-1 text-stone-400 hover:text-stone-700 disabled:opacity-20 cursor-pointer disabled:cursor-default tap"
-        >
-          <ChevronUp className="w-3.5 h-3.5" />
+      <span className="flex-1 text-[15px] font-semibold text-ink ml-1">{name}</span>
+      <div className="flex flex-shrink-0">
+        <button type="button" onClick={onMoveUp} disabled={isFirst} className={iconBtn("default", "w-9 h-9 disabled:opacity-25 disabled:cursor-default")} aria-label={`${name} 위로`}>
+          <ChevronUp className="w-4 h-4" />
         </button>
-        <button
-          type="button"
-          onClick={onMoveDown}
-          disabled={isLast}
-          className="p-1 text-stone-400 hover:text-stone-700 disabled:opacity-20 cursor-pointer disabled:cursor-default tap"
-        >
-          <ChevronDown className="w-3.5 h-3.5" />
+        <button type="button" onClick={onMoveDown} disabled={isLast} className={iconBtn("default", "w-9 h-9 disabled:opacity-25 disabled:cursor-default")} aria-label={`${name} 아래로`}>
+          <ChevronDown className="w-4 h-4" />
         </button>
       </div>
       <button
         type="button"
         onClick={onToggle}
+        aria-pressed={on}
+        aria-label={`${name} ${on ? "빼기" : "넣기"}`}
         className={cn(
-          "w-5 h-5 rounded border-2 flex-shrink-0 tap cursor-pointer flex items-center justify-center",
-          on ? "bg-ink border-ink" : "border-stone-400 bg-white"
+          "w-6 h-6 rounded-full flex-shrink-0 tap cursor-pointer flex items-center justify-center ml-1",
+          on ? "bg-brick text-white" : "bg-white ring-1 ring-inset ring-stone-400"
         )}
       >
-        {on && <Check className="w-3 h-3 text-white" />}
+        {on && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
       </button>
     </Reorder.Item>
   );
 }
 
-// ── PDF 생성 섹션 ──
+// ── PDF 만들기 ──
 function PdfSection({ meetings }: { meetings: Meeting[] }) {
   const [selectedMeetingId, setSelectedMeetingId] = useState("");
   const [order, setOrder] = useState<string[]>([]);
@@ -2246,155 +2176,110 @@ function PdfSection({ meetings }: { meetings: Meeting[] }) {
   }
 
   return (
-    <div className="space-y-8">
-      <SectionHeader
-        icon={<FileText className="w-5 h-5" />}
-        title="PDF 생성"
-        description="모임과 참석자를 선택해 독후감 PDF를 생성합니다."
-      />
+    <div className="space-y-4">
+      <PageHeader title="PDF 만들기" description="모임을 고르고 순서를 정하면 독후감을 한 권으로 묶어줘요." />
 
-      <FormCard title="모임 선택">
+      <Card title="어떤 모임을 묶을까요?">
         {sortedMeetings.length === 0 ? (
-          <p className="text-sm text-stone-600">등록된 모임이 없습니다.</p>
+          <EmptyState icon={<CalendarDays className="w-6 h-6" />} text="아직 만든 모임이 없어요." />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="-mx-2 md:-mx-3 max-h-[420px] overflow-y-auto">
             {sortedMeetings.map((m) => {
               const isSelected = String(m.id) === selectedMeetingId;
-              const cover = m.books[0]?.cover_url_hires ?? m.books[0]?.cover_url ?? null;
               return (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => setSelectedMeetingId(String(m.id))}
+                  aria-pressed={isSelected}
                   className={cn(
-                    "w-full text-left rounded-xl border tap cursor-pointer overflow-hidden group",
-                    isSelected
-                      ? "border-brick ring-1 ring-brick/30 bg-white"
-                      : "border-sand bg-white hover:border-stone-400"
+                    "w-full flex items-center gap-3.5 px-2 md:px-3 py-2.5 rounded-2xl text-left tap cursor-pointer",
+                    isSelected ? "bg-brick/8" : "hover:bg-parchment/60"
                   )}
                 >
-                  <div className="flex items-stretch gap-0">
-                    {/* 책 표지 스트립 */}
-                    <div className="w-14 flex-shrink-0 bg-cream relative overflow-hidden">
-                      {cover ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={cover} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <BookCopy className="w-5 h-5 text-stone-400" />
-                        </div>
-                      )}
-                      {isSelected && (
-                        <div className="absolute inset-0 bg-brick/20 flex items-center justify-center">
-                          <div className="w-5 h-5 rounded-full bg-brick flex items-center justify-center">
-                            <Check className="w-3 h-3 text-white" />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 내용 */}
-                    <div className="flex-1 min-w-0 px-3 py-2.5">
-                      <p className="text-[10px] font-medium text-stone-600 mb-0.5">
-                        {format(new Date(m.date + "T00:00:00"), "yyyy년 M월 d일 (EEE)", { locale: ko })}
-                        {m.location && <span className="ml-1.5">· {m.location}</span>}
-                      </p>
-                      <p className={cn("text-sm font-semibold leading-snug", isSelected ? "text-brick" : "text-ink")}>
-                        {m.title}
-                      </p>
-                      {m.books.length > 0 && (
-                        <p className="text-[11px] text-stone-500 mt-1 leading-snug line-clamp-1">
-                          {m.books.map((b) => b.title).join(" · ")}
-                        </p>
-                      )}
-                    </div>
+                  <Cover url={m.books[0]?.cover_url_hires ?? m.books[0]?.cover_url} title={m.books[0]?.title ?? m.title} />
+                  <div className="flex-1 min-w-0">
+                    <p className={cn("text-[16px] font-semibold truncate", isSelected ? "text-brick" : "text-ink")}>{m.title}</p>
+                    <p className="text-[13px] text-stone-500 truncate mt-0.5">
+                      {format(new Date(m.date + "T00:00:00"), "yyyy년 M월 d일", { locale: ko })}
+                      {m.books.length > 0 && ` · ${m.books.map((b) => b.title).join(", ")}`}
+                    </p>
                   </div>
+                  <span className={cn(
+                    "w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0",
+                    isSelected ? "bg-brick text-white" : "ring-1 ring-inset ring-stone-400"
+                  )}>
+                    {isSelected && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+                  </span>
                 </button>
               );
             })}
           </div>
         )}
-      </FormCard>
+      </Card>
 
       {selectedMeetingId && (
-        <FormCard title="참석자 순서">
-          {loadingAttendees ? (
-            <p className="text-sm text-stone-600 animate-pulse">불러오는 중...</p>
-          ) : order.length === 0 ? (
-            <p className="text-sm text-stone-600">이 모임의 참석자 또는 독후감이 없습니다.</p>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-stone-600">{selected.size}/{order.length}명 선택 · 드래그 또는 화살표로 순서 변경</p>
-                <button type="button" onClick={toggleAll} className="text-xs text-brick hover:underline cursor-pointer tap">
-                  {selected.size === order.length ? "전체 해제" : "전체 선택"}
-                </button>
-              </div>
-              <Reorder.Group
-                axis="y"
-                values={order}
-                onReorder={setOrder}
-                className="space-y-1"
-                as="div"
-              >
-                {order.map((name, idx) => {
-                  const on = selected.has(name);
-                  const pos = selectedPos(name);
-                  return (
-                    <AttendeeOrderItem
-                      key={name}
-                      name={name}
-                      pos={pos}
-                      on={on}
-                      isFirst={idx === 0}
-                      isLast={idx === order.length - 1}
-                      onToggle={() => {
-                        const next = new Set(selected);
-                        if (on) next.delete(name); else next.add(name);
-                        setSelected(next);
-                      }}
-                      onMoveUp={() => moveUp(idx)}
-                      onMoveDown={() => moveDown(idx)}
-                    />
-                  );
-                })}
-              </Reorder.Group>
-            </div>
+        <Card
+          title="누구 글부터 실을까요?"
+          description={order.length > 0 ? `${selected.size}/${order.length}명 · 끌어서 순서를 바꿀 수 있어요` : undefined}
+          action={order.length > 0 && (
+            <button type="button" onClick={toggleAll} className={btn("gray", "sm")}>
+              {selected.size === order.length ? "전체 해제" : "전체 선택"}
+            </button>
           )}
-        </FormCard>
+        >
+          {loadingAttendees ? (
+            <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} height={56} borderRadius={16} />)}</div>
+          ) : order.length === 0 ? (
+            <EmptyState text="이 모임에는 아직 독후감이 없어요." />
+          ) : (
+            <Reorder.Group axis="y" values={order} onReorder={setOrder} className="space-y-2" as="div">
+              {order.map((name, idx) => {
+                const on = selected.has(name);
+                return (
+                  <AttendeeOrderItem
+                    key={name}
+                    name={name}
+                    pos={selectedPos(name)}
+                    on={on}
+                    isFirst={idx === 0}
+                    isLast={idx === order.length - 1}
+                    onToggle={() => {
+                      const next = new Set(selected);
+                      if (on) next.delete(name); else next.add(name);
+                      setSelected(next);
+                    }}
+                    onMoveUp={() => moveUp(idx)}
+                    onMoveDown={() => moveDown(idx)}
+                  />
+                );
+              })}
+            </Reorder.Group>
+          )}
+        </Card>
       )}
 
       {selectedMeetingId && orderedSelected.length > 0 && (
-        <div className="flex items-center justify-between flex-wrap gap-3">
-          <div className="flex items-center gap-4 flex-wrap">
-            <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-stone-700 tap">
-              <input
-                type="checkbox"
-                checked={includeQuestions}
-                onChange={(e) => setIncludeQuestions(e.target.checked)}
-                className="w-4 h-4 accent-brick cursor-pointer"
-              />
-              AI 토론 질문 포함
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-stone-700 tap">
-              <input
-                type="checkbox"
-                checked={randomize}
-                onChange={(e) => setRandomize(e.target.checked)}
-                className="w-4 h-4 accent-brick cursor-pointer"
-              />
-              <Shuffle className="w-3.5 h-3.5" />
-              랜덤 순서
-            </label>
+        <Card>
+          <div className="divide-y divide-parchment -my-2">
+            <Switch checked={includeQuestions} onChange={setIncludeQuestions} label="AI 토론 질문 넣기" description="이 모임에 만든 토론 질문을 마지막 장에 붙여요." />
+            <Switch
+              checked={randomize}
+              onChange={setRandomize}
+              label={<span className="inline-flex items-center gap-1.5"><Shuffle className="w-4 h-4 text-stone-500" />순서 섞기</span>}
+              description="위에서 정한 순서 대신 무작위로 실어요."
+            />
           </div>
-          <PdfDownloadButton
-            meetingId={selectedMeetingId}
-            selectedMembers={orderedSelected}
-            includeQuestions={includeQuestions}
-            randomize={randomize}
-            disabled={false}
-          />
-        </div>
+          <div className="mt-5">
+            <PdfDownloadButton
+              meetingId={selectedMeetingId}
+              selectedMembers={orderedSelected}
+              includeQuestions={includeQuestions}
+              randomize={randomize}
+              disabled={false}
+            />
+          </div>
+        </Card>
       )}
     </div>
   );
