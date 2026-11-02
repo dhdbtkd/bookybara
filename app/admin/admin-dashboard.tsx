@@ -468,7 +468,8 @@ export default function AdminDashboard() {
   }
 
   async function updateCandidateStatus(id: number, status: string) {
-    await fetch(`/api/candidates/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+    const res = await fetch(`/api/candidates/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+    if (!res.ok) { const { error } = await res.json(); toast.error(error ?? "상태를 변경하지 못했습니다."); return; }
     toast.success("상태 변경 완료"); loadAll();
   }
 
