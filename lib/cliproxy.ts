@@ -111,19 +111,22 @@ const PROBE_CONCURRENCY = 4;
 
 async function probeOne(id: string, key: string, origin: string): Promise<ProbeResult> {
   try {
-    const res = await fetch(`${origin}/v1/messages`, {
+    const res = await fetch(`${origin}/v1/chat/completions`, {
       method: "POST",
       headers: {
-        "x-api-key": key,
-        "anthropic-version": "2023-06-01",
+        Authorization: `Bearer ${key}`,
         "Content-Type": "application/json",
       },
-      // 응답은 버리므로 최소 토큰만 받는다.
-      body: JSON.stringify({ model: id, max_tokens: 1, messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: id, messages: [{ role: "user", content: "Reply with OK only." }] }),
       signal: AbortSignal.timeout(60_000),
       cache: "no-store",
     });
-    if (res.ok) return { available: true, at: Date.now() };
+    if (res.ok) {
+      const body = await res.json();
+      const content = body?.choices?.[0]?.message?.content;
+      if (typeof content === "string" && content.trim()) return { available: true, at: Date.now() };
+      return { available: false, reason: "모델 응답에 본문이 없습니다.", at: Date.now() };
+    }
 
     const text = await res.text();
     let reason = `HTTP ${res.status}`;

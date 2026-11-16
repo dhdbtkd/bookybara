@@ -1,14 +1,10 @@
-import Anthropic from "@anthropic-ai/sdk";
-import OpenAI from "openai";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { MissingEnvError, requireEnv } from "@/lib/env";
+import { generateDiscussionQuestions, type Provider } from "@/lib/discussion-ai";
+import { MissingEnvError } from "@/lib/env";
 import { createClient } from "@/utils/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 
-// claude 는 Anthropic 에 직접, claude-oracle 은 자체 서버(CLIProxyAPI)를 거쳐 호출한다.
-// 둘 다 Anthropic 프로토콜이라 요청/응답 형태는 동일하고 접속 지점과 키만 다르다.
 export const PROVIDERS = ["claude", "claude-oracle", "openai"] as const;
-export type Provider = (typeof PROVIDERS)[number];
 
 const PROVIDER_LABEL: Record<Provider, string> = {
   claude: "Anthropic",
@@ -41,44 +37,6 @@ function normalize(q: string): string {
 function mergeQuestions(prev: string[], next: string[]): string[] {
   const seen = new Set(prev.map(normalize));
   return [...prev, ...next.filter((q) => !seen.has(normalize(q)))];
-}
-
-type Completion = { text: string; inputTokens: number; outputTokens: number };
-
-async function complete(provider: Provider, model: string, prompt: string): Promise<Completion> {
-  if (provider === "openai") {
-    const openai = new OpenAI({ apiKey: requireEnv("OPENAI_API_KEY") });
-    const res = await openai.chat.completions.create({
-      model,
-      messages: [{ role: "user", content: prompt }],
-    });
-    return {
-      text: res.choices[0]?.message?.content ?? "",
-      inputTokens: res.usage?.prompt_tokens ?? 0,
-      outputTokens: res.usage?.completion_tokens ?? 0,
-    };
-  }
-
-  const anthropic =
-    provider === "claude-oracle"
-      ? new Anthropic({
-          apiKey: requireEnv("CLIPROXY_API_KEY"),
-          // SDK 가 /v1/messages 를 붙이므로 오리진까지만 준다.
-          baseURL: requireEnv("CLIPROXY_BASE_URL"),
-        })
-      : new Anthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") });
-
-  const res = await anthropic.messages.create({
-    model,
-    max_tokens: 1024,
-    messages: [{ role: "user", content: prompt }],
-  });
-  // 자체 서버를 거치면 thinking 블록이 앞에 붙어 온다. 첫 블록만 보면 본문을 통째로 놓친다.
-  return {
-    text: res.content.filter((b) => b.type === "text").map((b) => b.text).join(""),
-    inputTokens: res.usage.input_tokens,
-    outputTokens: res.usage.output_tokens,
-  };
 }
 
 export function buildPrompt(
@@ -159,9 +117,9 @@ export async function POST(req: NextRequest) {
 
   const usedModel = model || DEFAULT_MODEL[provider];
 
-  let completion: Completion;
+  let completion: Awaited<ReturnType<typeof generateDiscussionQuestions>>;
   try {
-    completion = await complete(provider, usedModel, prompt);
+    completion = await generateDiscussionQuestions(provider, usedModel, prompt);
   } catch (e) {
     if (e instanceof MissingEnvError) {
       return NextResponse.json({ error: e.message }, { status: 500 });
@@ -173,12 +131,7 @@ export async function POST(req: NextRequest) {
       { status: 502 }
     );
   }
-  const { text, inputTokens, outputTokens } = completion;
-
-  const jsonMatch = text.match(/\[[\s\S]*\]/);
-  if (!jsonMatch) return NextResponse.json({ error: "AI 응답 파싱 실패", raw: text }, { status: 500 });
-
-  const questionList: string[] = JSON.parse(jsonMatch[0]);
+  const { questions: questionList, inputTokens, outputTokens } = completion;
 
   // 한 모임은 한 행으로 유지한다. is_public 이 행 단위라 여러 행이면 공개 여부가 모호해지고,
   // 공개 페이지에서도 같은 모임의 질문이 여러 덩어리로 갈라져 보인다.

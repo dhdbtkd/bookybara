@@ -361,8 +361,8 @@ export default function AdminDiscussionGenerator({
   // 이미 고른 모델이 새 목록에도 있으면 그대로 둔다.
   useEffect(() => {
     setModel((current) => {
-      if (modelOptions.some((m) => m.value === current)) return current;
-      return (modelOptions.find((m) => m.default) ?? modelOptions[0])?.value ?? "";
+      if (modelOptions.some((m) => m.value === current && m.available !== false)) return current;
+      return (modelOptions.find((m) => m.default && m.available !== false) ?? modelOptions.find((m) => m.available !== false))?.value ?? "";
     });
   }, [modelOptions]);
 
@@ -400,19 +400,25 @@ export default function AdminDiscussionGenerator({
     if (!meetingId) { toast.error("모임을 선택해주세요."); return; }
     setGenerating(true);
     toast.info("AI가 토론 질문을 생성 중입니다...");
-    const res = await fetch("/api/discussion", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        meeting_id: Number(meetingId),
-        book_id: selectedBookId ?? undefined,
-        review_ids: selectedIds.size > 0 ? [...selectedIds] : undefined,
-        provider,
-        model,
-        mode,
-      }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/discussion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          meeting_id: Number(meetingId),
+          book_id: selectedBookId ?? undefined,
+          review_ids: selectedIds.size > 0 ? [...selectedIds] : undefined,
+          provider,
+          model,
+          mode,
+        }),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        let message = "질문을 생성하지 못했습니다. 다시 시도해주세요.";
+        try { message = JSON.parse(text)?.error ?? message; } catch {}
+        throw new Error(message);
+      }
       const saved = await res.json();
       const card = { ...saved, meetings: selectedMeeting ? { title: selectedMeeting.title } : null };
       // 한 모임은 한 행이다. 이미 있으면 새로 쌓지 않고 그 자리에서 갱신한다.
@@ -421,13 +427,11 @@ export default function AdminDiscussionGenerator({
       );
       toast.success(existingDiscussion ? "토론 질문이 갱신되었습니다." : "토론 질문을 생성했습니다.");
       setTab("list");
-    } else {
-      const text = await res.text();
-      let message = "오류가 발생했습니다.";
-      try { message = JSON.parse(text)?.error ?? message; } catch {}
-      toast.error(message);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "질문을 생성하지 못했습니다. 다시 시도해주세요.");
+    } finally {
+      setGenerating(false);
     }
-    setGenerating(false);
   }
 
   async function saveQuestions(id: number, newQuestions: string[]) {
@@ -475,7 +479,7 @@ export default function AdminDiscussionGenerator({
     !!meetingId &&
     !loadingReviews &&
     (visibleReviews.length === 0 || selectedIds.size > 0) &&
-    !!model;
+    modelOptions.some((m) => m.value === model && m.available !== false);
 
   return (
     <div className="space-y-4">
