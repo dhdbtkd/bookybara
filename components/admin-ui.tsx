@@ -113,12 +113,13 @@ export function EmptyState({ icon, text, action }: { icon?: React.ReactNode; tex
 
 /** 회색 판 위에서 흰 알약이 미끄러지는 선택기. 탭과 상태 전환에 같이 쓴다. */
 export function Segmented<T extends string>({
-  options, value, onChange, layoutId, size = "md", className,
+  options, value, onChange, layoutId, disabled, size = "md", className,
 }: {
   options: readonly { value: T; label: React.ReactNode }[];
   value: T;
   onChange: (v: T) => void;
   layoutId: string;
+  disabled?: boolean;
   size?: "md" | "sm";
   className?: string;
 }) {
@@ -132,6 +133,7 @@ export function Segmented<T extends string>({
             key={o.value}
             type="button"
             role="tab"
+            disabled={disabled}
             aria-selected={on}
             onClick={() => onChange(o.value)}
             className={cn(

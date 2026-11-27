@@ -11,7 +11,7 @@ import { format } from "date-fns";
 import { ko } from "date-fns/locale";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import Link from "next/link";
+import Link from "@/components/navigation-link";
 import MotionPage from "@/components/motion-page";
 
 export const dynamic = "force-dynamic";

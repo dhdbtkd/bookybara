@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { fetchChecked } from "@/lib/fetch-checked";
+import { usePendingActions } from "@/components/use-pending-actions";
 import { toast } from "sonner";
 import AdminDiscussionGenerator from "@/components/admin-discussion-generator";
 import MemberMultiSelect from "@/components/member-multi-select";
@@ -17,7 +19,7 @@ import "react-loading-skeleton/dist/skeleton.css";
 import {
   Home, CalendarDays, BookOpen, Users, BookMarked,
   FileText, FileDown, Megaphone, Sparkles, LogOut, Plus, Trash2,
-  ChevronDown, ChevronUp, ChevronRight, BookCopy, Check, Search, CheckCircle2, Loader2, X,
+  ChevronDown, ChevronUp, ChevronRight, BookCopy, Check, Search, Loader2, X,
   GripVertical, Shuffle, Pencil, LayoutGrid, Tags,
 } from "lucide-react";
 import PdfDownloadButton from "@/components/pdf/pdf-download-button";
@@ -31,6 +33,7 @@ type Category = { id: number; name: string; color: string };
 type Member = { id: number; name: string };
 type BookBasic = { id: number; title: string; author: string; cover_url: string | null; cover_url_hires: string | null };
 type Meeting = {
+  summary: string | null;
   id: number; title: string; date: string; location: string | null;
   books: BookBasic[];
   attendees?: { id: number; name: string; member_id: number | null }[];
@@ -70,27 +73,48 @@ type BookSources = {
 };
 type SearchHit = { title: string; authors: string[]; thumbnail: string | null; description: string | null; isbn: string };
 
-function useDebouncedCallback<T extends unknown[]>(
-  callback: (...args: T) => void,
-  delay: number
-) {
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const callbackRef = useRef(callback);
-  useEffect(() => { callbackRef.current = callback; });
-  return useCallback((...args: T) => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => callbackRef.current(...args), delay);
-  }, [delay]);
+type SaveState = "idle" | "saving" | "saved" | "error";
+
+function useAutoSave<T extends unknown[]>(save: (...args: T) => Promise<void>, delay: number) {
+  const [state, setState] = useState<SaveState>("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sequence = useRef(0);
+  const queue = useRef(Promise.resolve());
+
+  function schedule(...args: T) {
+    const revision = ++sequence.current;
+    clearTimeout(timer.current);
+    setState("saving");
+    timer.current = setTimeout(() => {
+      // Write successive edits in order even when the previous response is slow.
+      queue.current = queue.current.then(async () => {
+        if (revision !== sequence.current) return;
+        try {
+          await save(...args);
+          if (revision === sequence.current) setState("saved");
+        } catch {
+          if (revision === sequence.current) {
+            setState("error");
+            toast.error("저장하지 못했습니다. 다시 시도해주세요.");
+          }
+        }
+      });
+    }, delay);
+  }
+
+  return [schedule, state] as const;
 }
 
 export default function AdminDashboard() {
   const router = useRouter();
+  const { pending, run } = usePendingActions();
+  const [refreshing, startRefresh] = useTransition();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab") as SectionId | null;
   const active: SectionId = tabParam && MENU.some((m) => m.id === tabParam) ? tabParam : "dashboard";
 
   function handleSetActive(id: SectionId) {
-    router.replace(`/admin?tab=${id}`, { scroll: false });
+    window.history.replaceState(null, "", `/admin?tab=${id}`);
   }
 
   const reduceMotion = useReducedMotion();
@@ -117,13 +141,14 @@ export default function AdminDashboard() {
   const [bookDetailFetching, setBookDetailFetching] = useState(false);
   const [bookModalOpen, setBookModalOpen] = useState(false);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
-  const [confirmModal, setConfirmModal] = useState<{ title: string; description?: string; onConfirm: () => void } | null>(null);
-  function openConfirm(title: string, description: string, onConfirm: () => void) {
+  const [confirmModal, setConfirmModal] = useState<{ title: string; description?: string; onConfirm: () => Promise<void> } | null>(null);
+  function openConfirm(title: string, description: string, onConfirm: () => Promise<void>) {
     setConfirmModal({ title, description, onConfirm });
   }
   const [bookSources, setBookSources] = useState<BookSources | null>(null);
   const [selectedCoverSource, setSelectedCoverSource] = useState<SourceKey | "kyobo">("kakao");
   const [selectedDescSource, setSelectedDescSource] = useState<SourceKey>("kakao");
+  const bookLookup = useRef(0);
   const bookSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryColor, setNewCategoryColor] = useState("#6B7280");
@@ -133,22 +158,24 @@ export default function AdminDashboard() {
   const [meetingForm, setMeetingForm] = useState({ title: "", date: "", location: "", book_ids: [] as number[] });
   const [meetingAttendees, setMeetingAttendees] = useState<number[]>([]);
   const [annForm, setAnnForm] = useState({ title: "", content: "", is_pinned: false });
-  const [selectedMeetingId, setSelectedMeetingId] = useState("");
   const [newMeetingBookModalOpen, setNewMeetingBookModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const loadSequence = useRef(0);
   async function loadAll() {
+    const sequence = ++loadSequence.current;
     try {
       const [b, cat, mem, m, r, a, c, d] = await Promise.all([
-        fetch("/api/books").then((r) => r.json()),
-        fetch("/api/categories").then((r) => r.json()),
-        fetch("/api/members").then((r) => r.json()),
-        fetch("/api/meetings").then((r) => r.json()),
-        fetch("/api/reviews").then((r) => r.json()),
-        fetch("/api/announcements").then((r) => r.json()),
-        fetch("/api/candidates").then((r) => r.json()),
-        fetch("/api/discussion").then((r) => r.json()),
+        fetchChecked("/api/books").then((r) => r.json()),
+        fetchChecked("/api/categories").then((r) => r.json()),
+        fetchChecked("/api/members").then((r) => r.json()),
+        fetchChecked("/api/meetings").then((r) => r.json()),
+        fetchChecked("/api/reviews").then((r) => r.json()),
+        fetchChecked("/api/announcements").then((r) => r.json()),
+        fetchChecked("/api/candidates").then((r) => r.json()),
+        fetchChecked("/api/discussion").then((r) => r.json()),
       ]);
+      if (loadSequence.current !== sequence) return;
       setBooks(b); setCategories(cat); setMembers(mem); setMeetings(m);
       setReviews(r); setAnnouncements(a); setCandidates(c); setDiscussions(d);
     } catch {
@@ -161,48 +188,60 @@ export default function AdminDashboard() {
 
   useEffect(() => { loadAll(); }, []);
 
+  const loggingOut = pending.has("logout") || refreshing;
+
   async function logout() {
-    await fetch("/api/admin/logout", { method: "POST" });
-    router.refresh();
+    await fetchChecked("/api/admin/logout", { method: "POST" });
+    startRefresh(() => router.refresh());
   }
 
   // ── Categories ──
-  async function addCategory(e: React.FormEvent) {
-    e.preventDefault();
+  async function addCategory() {
     if (!newCategoryName.trim()) return;
-    const res = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: newCategoryName, color: newCategoryColor }) });
-    if (res.ok) { toast.success("카테고리 추가 완료"); setNewCategoryName(""); setNewCategoryColor("#6B7280"); loadAll(); }
-    else { const { error } = await res.json(); toast.error(error); }
+    await fetchChecked("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: newCategoryName, color: newCategoryColor }) });
+    toast.success("카테고리 추가 완료"); setNewCategoryName(""); setNewCategoryColor("#6B7280"); await loadAll();
   }
   async function deleteCategory(id: number) {
     openConfirm("카테고리 삭제", "카테고리를 삭제할까요?", async () => {
-      await fetch(`/api/categories/${id}`, { method: "DELETE" });
-      toast.success("삭제 완료"); loadAll();
+      await fetchChecked(`/api/categories/${id}`, { method: "DELETE" });
+      toast.success("삭제 완료"); await loadAll();
     });
   }
   async function updateCategory(id: number) {
     if (!editCategoryForm.name.trim()) return;
-    const res = await fetch(`/api/categories/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: editCategoryForm.name, color: editCategoryForm.color }) });
-    if (res.ok) { toast.success("수정 완료"); setEditingCategoryId(null); loadAll(); }
-    else { const { error } = await res.json(); toast.error(error); }
+    await fetchChecked(`/api/categories/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: editCategoryForm.name, color: editCategoryForm.color }) });
+    toast.success("수정 완료"); setEditingCategoryId(null); await loadAll();
   }
 
   // ── Books ──
   function handleBookSearchChange(q: string) {
+    const revision = ++bookLookup.current;
+    setBookDetailFetching(false);
     setBookSearch(q);
     setBookSearchOpen(true);
     if (bookSearchTimer.current) clearTimeout(bookSearchTimer.current);
     if (!q.trim()) { setBookSearchResults([]); setBookSearching(false); return; }
     setBookSearching(true);
     bookSearchTimer.current = setTimeout(async () => {
-      const res = await fetch(`/api/search-book?query=${encodeURIComponent(q)}`);
-      const data = res.ok ? await res.json() : [];
-      setBookSearchResults(data);
-      setBookSearching(false);
+      try {
+        const res = await fetchChecked(`/api/search-book?query=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (bookLookup.current === revision) setBookSearchResults(Array.isArray(data) ? data : []);
+      } catch {
+        if (bookLookup.current === revision) {
+          setBookSearchResults([]);
+          toast.error("도서를 검색하지 못했습니다.");
+        }
+      } finally {
+        if (bookLookup.current === revision) setBookSearching(false);
+      }
     }, 400);
   }
 
   async function selectBookFromSearch(book: { title: string; authors: string[]; thumbnail: string | null; description: string | null; isbn: string }) {
+    const revision = ++bookLookup.current;
+    setBookSearching(false);
+    setBookDetailFetching(false);
     setBookForm((p) => ({
       ...p,
       title: book.title,
@@ -225,6 +264,7 @@ export default function AdminDashboard() {
       const res = await fetch(`/api/book-detail?isbn=${encodeURIComponent(book.isbn)}`);
       if (res.ok) {
         const data = await res.json();
+        if (revision !== bookLookup.current) return;
         setBookSources({
           kakao: { thumbnail: book.thumbnail, description: book.description },
           naver: data.naver,
@@ -263,87 +303,82 @@ export default function AdminDashboard() {
     } catch {
       // 실패 시 카카오 기본값 유지
     } finally {
-      setBookDetailFetching(false);
+      if (revision === bookLookup.current) setBookDetailFetching(false);
     }
   }
 
-  async function addBook(e: React.FormEvent) {
-    e.preventDefault();
+  async function addBook() {
     const body = { ...bookForm, category_id: bookForm.category_id ? Number(bookForm.category_id) : null };
-    const res = await fetch("/api/books", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (res.ok) { toast.success("책 등록 완료"); setBookForm({ title: "", author: "", cover_url: "", cover_url_hires: "", description: "", category_id: "", isbn: "" }); setBookSearch(""); setBookSearchResults([]); setBookSources(null); setSelectedCoverSource("kakao"); setSelectedDescSource("kakao"); setBookModalOpen(false); loadAll(); }
-    else { const { error } = await res.json(); toast.error(error); }
+    await fetchChecked("/api/books", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    toast.success("책 등록 완료"); setBookForm({ title: "", author: "", cover_url: "", cover_url_hires: "", description: "", category_id: "", isbn: "" }); setBookSearch(""); setBookSearchResults([]); setBookSources(null); setSelectedCoverSource("kakao"); setSelectedDescSource("kakao"); setBookModalOpen(false); await loadAll();
   }
   async function deleteBook(id: number) {
     openConfirm("도서 삭제", "책을 삭제하면 관련 독후감도 삭제됩니다.", async () => {
-      await fetch(`/api/books/${id}`, { method: "DELETE" });
-      toast.success("삭제 완료"); loadAll();
+      await fetchChecked(`/api/books/${id}`, { method: "DELETE" });
+      toast.success("삭제 완료"); await loadAll();
     });
   }
 
   // ── Members ──
-  async function addMember(e: React.FormEvent) {
-    e.preventDefault();
+  async function addMember() {
     if (!newMemberName.trim()) return;
-    const res = await fetch("/api/members", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: newMemberName }) });
-    if (res.ok) { toast.success("멤버 추가 완료"); setNewMemberName(""); loadAll(); }
-    else { const { error } = await res.json(); toast.error(error); }
+    await fetchChecked("/api/members", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: newMemberName }) });
+    toast.success("멤버 추가 완료"); setNewMemberName(""); await loadAll();
   }
   async function deleteMember(id: number) {
     openConfirm("멤버 삭제", "멤버를 삭제할까요?", async () => {
-      await fetch(`/api/members/${id}`, { method: "DELETE" });
-      toast.success("삭제 완료"); loadAll();
+      await fetchChecked(`/api/members/${id}`, { method: "DELETE" });
+      toast.success("삭제 완료"); await loadAll();
     });
   }
 
   // ── Meetings ──
-  async function addMeeting(e: React.FormEvent) {
-    e.preventDefault();
+  async function addMeeting() {
     const body = { title: meetingForm.title, date: meetingForm.date, location: meetingForm.location || null, book_ids: meetingForm.book_ids };
-    const res = await fetch("/api/meetings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!res.ok) { const { error } = await res.json(); toast.error(error); return; }
+    const res = await fetchChecked("/api/meetings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const meeting = await res.json();
+    let attendeesSaved = true;
     if (meetingAttendees.length > 0) {
-      await fetch(`/api/meetings/${meeting.id}/attendees`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_ids: meetingAttendees }) });
+      await fetchChecked(`/api/meetings/${meeting.id}/attendees`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_ids: meetingAttendees }) }).catch(() => { attendeesSaved = false; });
     }
-    toast.success("일정 등록 완료");
+    if (attendeesSaved) toast.success("일정 등록 완료");
+    else toast.error("모임은 등록됐지만 참석자를 저장하지 못했어요. 모임에서 참석자를 다시 선택해주세요.");
     setMeetingForm({ title: "", date: "", location: "", book_ids: [] });
     setMeetingAttendees([]);
-    loadAll();
+    await loadAll();
   }
   async function deleteMeeting(id: number) {
     openConfirm("모임 삭제", "모임을 삭제할까요?", async () => {
-      await fetch(`/api/meetings/${id}`, { method: "DELETE" });
-      toast.success("삭제 완료"); loadAll();
+      await fetchChecked(`/api/meetings/${id}`, { method: "DELETE" });
+      toast.success("삭제 완료"); await loadAll();
     });
   }
   async function saveMeetingInfo(id: number, fields: { title?: string; date?: string }) {
-    await fetch(`/api/meetings/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields) });
-    loadAll();
+    await fetchChecked(`/api/meetings/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields) });
+    await loadAll();
   }
   async function saveMeetingSummary(id: number, summary: string) {
-    await fetch(`/api/meetings/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ summary }) });
-    loadAll();
+    await fetchChecked(`/api/meetings/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ summary }) });
+    await loadAll();
   }
   async function saveMeetingBooks(meetingId: number, bookIds: number[]) {
-    await fetch(`/api/meetings/${meetingId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ book_ids: bookIds }) });
-    loadAll();
+    await fetchChecked(`/api/meetings/${meetingId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ book_ids: bookIds }) });
+    await loadAll();
   }
   async function saveMeetingAttendees(meetingId: number, memberIds: number[]) {
-    await fetch(`/api/meetings/${meetingId}/attendees`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_ids: memberIds }) });
-    loadAll();
+    await fetchChecked(`/api/meetings/${meetingId}/attendees`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_ids: memberIds }) });
+    await loadAll();
   }
 
   // ── Announcements ──
-  async function addAnn(e: React.FormEvent) {
-    e.preventDefault();
-    const res = await fetch("/api/announcements", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(annForm) });
-    if (res.ok) { toast.success("공지 등록 완료"); setAnnForm({ title: "", content: "", is_pinned: false }); loadAll(); }
+  async function addAnn() {
+    await fetchChecked("/api/announcements", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(annForm) });
+    toast.success("공지 등록 완료"); setAnnForm({ title: "", content: "", is_pinned: false }); await loadAll();
   }
   async function deleteAnn(id: number) {
     openConfirm("공지 삭제", "공지를 삭제할까요?", async () => {
-      await fetch(`/api/announcements/${id}`, { method: "DELETE" });
-      toast.success("삭제 완료"); loadAll();
+      await fetchChecked(`/api/announcements/${id}`, { method: "DELETE" });
+      toast.success("삭제 완료"); await loadAll();
     });
   }
 
@@ -356,6 +391,7 @@ export default function AdminDashboard() {
   const [candidateSearchResults, setCandidateSearchResults] = useState<{ title: string; authors: string[]; thumbnail: string | null; description: string | null; isbn: string }[]>([]);
   const [candidateSearching, setCandidateSearching] = useState(false);
   const [candidateSearchOpen, setCandidateSearchOpen] = useState(false);
+  const candidateLookup = useRef(0);
   const candidateSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [candidateSources, setCandidateSources] = useState<BookSources | null>(null);
   const [candidateCoverSource, setCandidateCoverSource] = useState<SourceKey | "kyobo">("kakao");
@@ -363,21 +399,33 @@ export default function AdminDashboard() {
   const [candidateDetailFetching, setCandidateDetailFetching] = useState(false);
 
   function handleCandidateSearchChange(q: string) {
+    const revision = ++candidateLookup.current;
+    setCandidateDetailFetching(false);
     setCandidateSearch(q);
     setCandidateSearchOpen(true);
     if (candidateSearchTimer.current) clearTimeout(candidateSearchTimer.current);
     if (!q.trim()) { setCandidateSearchResults([]); setCandidateSearching(false); return; }
     setCandidateSearching(true);
     candidateSearchTimer.current = setTimeout(async () => {
-      const res = await fetch(`/api/search-book?query=${encodeURIComponent(q)}`);
-      const data = res.ok ? await res.json() : [];
-      setCandidateSearchResults(Array.isArray(data) ? data : []);
-      setCandidateSearching(false);
-      setCandidateSearchOpen(true);
+      try {
+        const res = await fetchChecked(`/api/search-book?query=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (candidateLookup.current === revision) setCandidateSearchResults(Array.isArray(data) ? data : []);
+      } catch {
+        if (candidateLookup.current === revision) {
+          setCandidateSearchResults([]);
+          toast.error("도서를 검색하지 못했습니다.");
+        }
+      } finally {
+        if (candidateLookup.current === revision) setCandidateSearching(false);
+      }
     }, 400);
   }
 
   async function selectCandidateFromSearch(book: { title: string; authors: string[]; thumbnail: string | null; description: string | null; isbn: string }) {
+    const revision = ++candidateLookup.current;
+    setCandidateSearching(false);
+    setCandidateDetailFetching(false);
     setCandidateForm((p) => ({ ...p, title: book.title, author: book.authors.join(", "), cover_url: book.thumbnail ?? "", cover_url_hires: "", description: book.description ?? "" }));
     setCandidateSearch(book.title);
     setCandidateSearchOpen(false);
@@ -392,6 +440,7 @@ export default function AdminDashboard() {
       const res = await fetch(`/api/book-detail?isbn=${encodeURIComponent(book.isbn)}`);
       if (res.ok) {
         const data = await res.json();
+        if (revision !== candidateLookup.current) return;
         setCandidateSources({
           kakao: { thumbnail: book.thumbnail, description: book.description },
           naver: data.naver,
@@ -420,7 +469,7 @@ export default function AdminDashboard() {
         }));
       }
     } catch { /* 실패 시 카카오 기본값 유지 */ }
-    finally { setCandidateDetailFetching(false); }
+    finally { if (revision === candidateLookup.current) setCandidateDetailFetching(false); }
   }
 
   function openCandidateEdit(c: Candidate) {
@@ -432,8 +481,7 @@ export default function AdminDashboard() {
     setCandidateModalOpen(true);
   }
 
-  async function addCandidate(e: React.FormEvent) {
-    e.preventDefault();
+  async function addCandidate() {
     if (!candidateForm.title.trim() || !candidateForm.author.trim() || !candidateForm.proposed_by.trim()) {
       toast.error("제목, 저자, 제안자는 필수입니다."); return;
     }
@@ -442,35 +490,30 @@ export default function AdminDashboard() {
     const body = editing
       ? Object.fromEntries(Object.entries(candidateForm).map(([k, v]) => [k, v.trim() || null]))
       : candidateForm;
-    const res = await fetch(editing ? `/api/candidates/${editingCandidateId}` : "/api/candidates", {
+    await fetchChecked(editing ? `/api/candidates/${editingCandidateId}` : "/api/candidates", {
       method: editing ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (res.ok) {
-      toast.success(editing ? "후보 도서를 고쳤어요" : "후보 도서 등록 완료");
-      setCandidateModalOpen(false);
-      resetCandidateModal();
-      loadAll();
-    } else {
-      const { error } = await res.json(); toast.error(error ?? "오류가 발생했습니다.");
-    }
+    toast.success(editing ? "후보 도서를 고쳤어요" : "후보 도서 등록 완료");
+    setCandidateModalOpen(false);
+    resetCandidateModal();
+    await loadAll();
   }
 
   function deleteCandidate(id: number) {
     openConfirm("후보 삭제", "이 후보 도서를 목록에서 지울까요?", async () => {
-      await fetch(`/api/candidates/${id}`, { method: "DELETE" });
+      await fetchChecked(`/api/candidates/${id}`, { method: "DELETE" });
       toast.success("삭제 완료");
       setCandidateModalOpen(false);
       resetCandidateModal();
-      loadAll();
+      await loadAll();
     });
   }
 
   async function updateCandidateStatus(id: number, status: string) {
-    const res = await fetch(`/api/candidates/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
-    if (!res.ok) { const { error } = await res.json(); toast.error(error ?? "상태를 변경하지 못했습니다."); return; }
-    toast.success("상태 변경 완료"); loadAll();
+    await fetchChecked(`/api/candidates/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+    toast.success("상태 변경 완료"); await loadAll();
   }
 
   // ── Reviews ──
@@ -479,33 +522,19 @@ export default function AdminDashboard() {
 
   async function deleteReview(id: number) {
     openConfirm("독후감 삭제", "독후감을 삭제할까요?", async () => {
-      await fetch(`/api/reviews/${id}`, { method: "DELETE" });
-      toast.success("삭제 완료"); loadAll();
+      await fetchChecked(`/api/reviews/${id}`, { method: "DELETE" });
+      toast.success("삭제 완료"); await loadAll();
     });
   }
 
   async function saveReview() {
     if (!editingReview) return;
-    const res = await fetch(`/api/reviews/${editingReview.id}`, {
+    await fetchChecked(`/api/reviews/${editingReview.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ author_name: editingReview.author_name, content: editingReview.content }),
     });
-    if (res.ok) { toast.success("수정 완료"); setEditingReview(null); loadAll(); }
-    else { toast.error("수정 실패"); }
-  }
-
-  // ── Discussion ──
-  async function generateDiscussion() {
-    if (!selectedMeetingId) { toast.error("모임을 선택해주세요."); return; }
-    toast.info("AI가 토론 질문을 생성 중입니다...");
-    const res = await fetch("/api/discussion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meeting_id: Number(selectedMeetingId) }) });
-    if (res.ok) { toast.success("토론 질문 생성 완료!"); loadAll(); }
-    else { const { error } = await res.json(); toast.error(error ?? "오류"); }
-  }
-  async function togglePublic(id: number, current: boolean) {
-    await fetch("/api/discussion", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, is_public: !current }) });
-    toast.success(current ? "비공개로 변경" : "공개로 변경"); loadAll();
+    toast.success("수정 완료"); setEditingReview(null); await loadAll();
   }
 
   const today = new Date().toISOString().split("T")[0];
@@ -516,11 +545,17 @@ export default function AdminDashboard() {
   const [moreOpen, setMoreOpen] = useState(false);
 
   function resetBookModal() {
+    ++bookLookup.current;
+    setBookDetailFetching(false);
+    setBookSearching(false);
     setBookForm({ title: "", author: "", cover_url: "", cover_url_hires: "", description: "", category_id: "", isbn: "" });
     setBookSearch(""); setBookSearchResults([]); setBookSearchOpen(false);
     setBookSources(null); setSelectedCoverSource("kakao"); setSelectedDescSource("kakao");
   }
   function resetCandidateModal() {
+    ++candidateLookup.current;
+    setCandidateDetailFetching(false);
+    setCandidateSearching(false);
     setEditingCandidateId(null);
     setCandidateForm({ title: "", author: "", proposed_by: "", notes: "", cover_url: "", cover_url_hires: "", description: "" });
     setCandidateSearch(""); setCandidateSearchResults([]); setCandidateSearchOpen(false);
@@ -549,7 +584,7 @@ export default function AdminDashboard() {
           />
           <div className="flex gap-2 justify-end">
             <button type="button" onClick={() => setEditingReview(null)} className={btn("gray", "sm", "bg-white")}>취소</button>
-            <button type="button" onClick={saveReview} className={btn("primary", "sm")}>저장</button>
+            <button type="button" disabled={pending.has("review")} onClick={() => run("review", "독후감 저장 중", saveReview)} className={btn("primary", "sm")}>{pending.has("review") ? "저장 중…" : "저장"}</button>
           </div>
         </div>
       );
@@ -630,11 +665,11 @@ export default function AdminDashboard() {
 
         <div className="p-3">
           <button
-            onClick={logout}
+            disabled={loggingOut} onClick={() => run("logout", "로그아웃 중", logout)}
             className="w-full flex items-center gap-3 h-11 px-3 text-[15px] font-medium text-stone-500 hover:text-ink hover:bg-parchment rounded-xl tap cursor-pointer"
           >
             <LogOut className="w-5 h-5" />
-            로그아웃
+            {loggingOut ? "로그아웃 중…" : "로그아웃"}
           </button>
         </div>
       </aside>
@@ -646,8 +681,8 @@ export default function AdminDashboard() {
             상시 이동은 아래 탭 바가 맡는다. */}
         <div className="md:hidden flex items-center justify-between px-5 h-12">
           <p className="text-[14px] font-semibold text-stone-500">책피바라 관리자</p>
-          <button onClick={logout} className={iconBtn("default", "-mr-2")} aria-label="로그아웃">
-            <LogOut className="w-5 h-5" />
+          <button disabled={loggingOut} onClick={() => run("logout", "로그아웃 중", logout)} className={iconBtn("default", "-mr-2")} aria-label={loggingOut ? "로그아웃 중" : "로그아웃"}>
+            {loggingOut ? <Loader2 className="w-5 h-5 animate-spin" /> : <LogOut className="w-5 h-5" />}
           </button>
         </div>
 
@@ -797,7 +832,7 @@ export default function AdminDashboard() {
             <PageHeader title="모임" description="모임 일정을 만들고, 참석자와 읽는 책을 관리해요." />
 
             <Card title="새 모임 만들기">
-              <form onSubmit={addMeeting} className="space-y-5">
+              <form onSubmit={(e) => { e.preventDefault(); void run("addMeeting", "모임 등록 중", addMeeting); }} className="space-y-5">
                 <Field label="모임 이름">
                   <Input value={meetingForm.title} onChange={(e) => setMeetingForm((p) => ({ ...p, title: e.target.value }))} placeholder="예: 3월 독서모임" />
                 </Field>
@@ -819,8 +854,8 @@ export default function AdminDashboard() {
                 <Field label="참석자" hint="선택">
                   <MemberMultiSelect members={members} selected={meetingAttendees} onChange={setMeetingAttendees} />
                 </Field>
-                <button type="submit" disabled={!meetingForm.title.trim() || !meetingForm.date} className={btn("primary", "lg", "w-full")}>
-                  모임 만들기
+                <button type="submit" disabled={pending.has("addMeeting") || !meetingForm.title.trim() || !meetingForm.date} className={btn("primary", "lg", "w-full")}>
+                  {pending.has("addMeeting") ? "등록 중…" : "모임 만들기"}
                 </button>
               </form>
             </Card>
@@ -896,9 +931,8 @@ export default function AdminDashboard() {
                       categories={categories}
                       onDelete={() => deleteBook(b.id)}
                       onSave={async (updates) => {
-                        const res = await fetch(`/api/books/${b.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updates) });
-                        if (!res.ok) { const { error } = await res.json(); toast.error(error); }
-                        else { loadAll(); }
+                        await fetchChecked(`/api/books/${b.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updates) });
+                        await loadAll();
                       }}
                     />
                   ))}
@@ -912,10 +946,10 @@ export default function AdminDashboard() {
                 <DialogHeader>
                   <DialogTitle>카테고리</DialogTitle>
                 </DialogHeader>
-                <form onSubmit={addCategory} className="flex gap-2 items-center">
+                <form onSubmit={(e) => { e.preventDefault(); void run("addCategory", "카테고리 추가 중", addCategory); }} className="flex gap-2 items-center">
                   <ColorSwatch value={newCategoryColor} onChange={setNewCategoryColor} />
                   <Input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="새 카테고리 이름" className="flex-1" maxLength={20} />
-                  <button type="submit" disabled={!newCategoryName.trim()} className={btn("primary", "md", "px-4")}>추가</button>
+                  <button type="submit" disabled={pending.has("addCategory") || !newCategoryName.trim()} className={btn("primary", "md", "px-4")}>{pending.has("addCategory") ? "추가 중…" : "추가"}</button>
                 </form>
                 <div className="-mx-2 max-h-[50vh] overflow-y-auto">
                   {categories.map((c) => (
@@ -924,8 +958,8 @@ export default function AdminDashboard() {
                         <div className="flex gap-2 items-center px-2 py-1.5">
                           <ColorSwatch value={editCategoryForm.color} onChange={(v) => setEditCategoryForm((p) => ({ ...p, color: v }))} />
                           <Input value={editCategoryForm.name} onChange={(e) => setEditCategoryForm((p) => ({ ...p, name: e.target.value }))} className="flex-1" maxLength={20}
-                            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); updateCategory(c.id); } if (e.key === "Escape") setEditingCategoryId(null); }} autoFocus />
-                          <button type="button" onClick={() => updateCategory(c.id)} className={btn("primary", "sm")}>저장</button>
+                            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); run("editCategory", "카테고리 저장 중", () => updateCategory(c.id)); } if (e.key === "Escape") setEditingCategoryId(null); }} autoFocus />
+                          <button type="button" disabled={pending.has("editCategory")} onClick={() => run("editCategory", "카테고리 저장 중", () => updateCategory(c.id))} className={btn("primary", "sm")}>{pending.has("editCategory") ? "저장 중…" : "저장"}</button>
                           <button type="button" onClick={() => setEditingCategoryId(null)} className={btn("gray", "sm")}>취소</button>
                         </div>
                       ) : (
@@ -949,18 +983,18 @@ export default function AdminDashboard() {
             </Dialog>
 
             {/* 도서 등록 시트 */}
-            <Dialog open={bookModalOpen} onOpenChange={(open) => { if (!open) resetBookModal(); setBookModalOpen(open); }}>
+            <Dialog open={bookModalOpen} onOpenChange={(open) => { if (pending.has("addBook")) return; if (!open) resetBookModal(); setBookModalOpen(open); }}>
               <DialogContent className={cn(SHEET, "sm:max-w-2xl max-h-[90vh] flex flex-col")}>
                 <DialogHeader className="flex-shrink-0">
                   <DialogTitle>어떤 책을 등록할까요?</DialogTitle>
                 </DialogHeader>
-                <form onSubmit={addBook} className="flex flex-col flex-1 min-h-0 gap-5">
+                <form onSubmit={(e) => { e.preventDefault(); void run("addBook", "도서 등록 중", addBook); }} className="flex flex-col flex-1 min-h-0 gap-5">
                   <div className="flex-1 overflow-y-auto space-y-5 -mx-1 px-1">
                     <BookSearchField
                       value={bookSearch}
                       onChange={handleBookSearchChange}
                       onFocus={() => bookSearchResults.length > 0 && setBookSearchOpen(true)}
-                      onClear={() => { setBookSearch(""); setBookSearchResults([]); setBookSearchOpen(false); }}
+                      onClear={() => { handleBookSearchChange(""); setBookSearchOpen(false); }}
                       open={bookSearchOpen}
                       searching={bookSearching}
                       results={bookSearchResults}
@@ -1004,8 +1038,7 @@ export default function AdminDashboard() {
                         value={bookForm.category_id}
                         onChange={(v) => setBookForm((p) => ({ ...p, category_id: v }))}
                         onAddCategory={async (name, color) => {
-                          const res = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, color }) });
-                          if (!res.ok) { const { error } = await res.json(); toast.error(error); return null; }
+                          const res = await fetchChecked("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, color }) });
                           const created = await res.json();
                           await loadAll();
                           return created;
@@ -1014,9 +1047,9 @@ export default function AdminDashboard() {
                     </Field>
                   </div>
                   <div className="flex-shrink-0 grid grid-cols-[1fr_2fr] gap-2">
-                    <button type="button" onClick={() => setBookModalOpen(false)} className={btn("gray", "lg")}>닫기</button>
-                    <button type="submit" disabled={bookDetailFetching || !bookForm.title || !bookForm.author || !bookForm.category_id} className={btn("primary", "lg")}>
-                      {bookDetailFetching ? <><Loader2 className="w-4 h-4 animate-spin" /> 정보 가져오는 중</> : "등록하기"}
+                    <button type="button" disabled={pending.has("addBook")} onClick={() => { resetBookModal(); setBookModalOpen(false); }} className={btn("gray", "lg")}>닫기</button>
+                    <button type="submit" disabled={pending.has("addBook") || bookDetailFetching || !bookForm.title || !bookForm.author || !bookForm.category_id} className={btn("primary", "lg")}>
+                      {bookDetailFetching ? <><Loader2 className="w-4 h-4 animate-spin" /> 정보 가져오는 중</> : pending.has("addBook") ? "등록 중…" : "등록하기"}
                     </button>
                   </div>
                 </form>
@@ -1030,9 +1063,9 @@ export default function AdminDashboard() {
           <div className="space-y-4">
             <PageHeader title="멤버" description="함께 읽는 사람들을 관리해요." />
             <Card title="멤버 추가">
-              <form onSubmit={addMember} className="flex gap-2">
+              <form onSubmit={(e) => { e.preventDefault(); void run("addMember", "멤버 추가 중", addMember); }} className="flex gap-2">
                 <Input value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} placeholder="이름" className="flex-1" maxLength={20} aria-label="멤버 이름" />
-                <button type="submit" disabled={!newMemberName.trim()} className={btn("primary", "md")}>추가</button>
+                <button type="submit" disabled={pending.has("addMember") || !newMemberName.trim()} className={btn("primary", "md")}>{pending.has("addMember") ? "추가 중…" : "추가"}</button>
               </form>
             </Card>
 
@@ -1109,7 +1142,8 @@ export default function AdminDashboard() {
                           layoutId={`admin-candidate-${c.id}`}
                           size="sm"
                           value={(["pending", "selected", "rejected"].includes(c.status) ? c.status : "pending") as "pending" | "selected" | "rejected"}
-                          onChange={(v) => updateCandidateStatus(c.id, v)}
+                          disabled={pending.has(`candidate-${c.id}`)}
+                          onChange={(v) => run(`candidate-${c.id}`, "후보 상태 변경 중", () => updateCandidateStatus(c.id, v))}
                           className="w-full sm:w-auto"
                           options={[
                             { value: "pending", label: "대기" },
@@ -1125,18 +1159,18 @@ export default function AdminDashboard() {
             })()}
 
             {/* 후보 등록 시트 */}
-            <Dialog open={candidateModalOpen} onOpenChange={(open) => { if (!open) resetCandidateModal(); setCandidateModalOpen(open); }}>
+            <Dialog open={candidateModalOpen} onOpenChange={(open) => { if (pending.has("addCandidate")) return; if (!open) resetCandidateModal(); setCandidateModalOpen(open); }}>
               <DialogContent className={cn(SHEET, "sm:max-w-lg max-h-[90vh] flex flex-col")}>
                 <DialogHeader className="flex-shrink-0">
                   <DialogTitle>{editingCandidateId !== null ? "후보 도서 고치기" : "어떤 책을 추천받았나요?"}</DialogTitle>
                 </DialogHeader>
-                <form onSubmit={addCandidate} className="flex flex-col flex-1 min-h-0 gap-5">
+                <form onSubmit={(e) => { e.preventDefault(); void run("addCandidate", "후보 도서 저장 중", addCandidate); }} className="flex flex-col flex-1 min-h-0 gap-5">
                   <div className="flex-1 overflow-y-auto space-y-5 -mx-1 px-1">
                     <BookSearchField
                       value={candidateSearch}
                       onChange={handleCandidateSearchChange}
                       onFocus={() => candidateSearchResults.length > 0 && setCandidateSearchOpen(true)}
-                      onClear={() => { setCandidateSearch(""); setCandidateSearchResults([]); setCandidateSearchOpen(false); setCandidateForm((p) => ({ ...p, title: "", author: "", cover_url: "" })); }}
+                      onClear={() => { handleCandidateSearchChange(""); setCandidateSearchOpen(false); setCandidateForm((p) => ({ ...p, title: "", author: "", cover_url: "" })); }}
                       open={candidateSearchOpen}
                       searching={candidateSearching}
                       results={candidateSearchResults}
@@ -1197,13 +1231,13 @@ export default function AdminDashboard() {
                     </Field>
                   </div>
                   <div className="flex-shrink-0 grid grid-cols-[1fr_2fr] gap-2">
-                    <button type="button" onClick={() => setCandidateModalOpen(false)} className={btn("gray", "lg")}>닫기</button>
-                    <button type="submit" disabled={candidateDetailFetching || !candidateForm.title || !candidateForm.author || !candidateForm.proposed_by} className={btn("primary", "lg")}>
-                      {editingCandidateId !== null ? "저장하기" : "등록하기"}
+                    <button type="button" disabled={pending.has("addCandidate")} onClick={() => { resetCandidateModal(); setCandidateModalOpen(false); }} className={btn("gray", "lg")}>닫기</button>
+                    <button type="submit" disabled={pending.has("addCandidate") || candidateDetailFetching || !candidateForm.title || !candidateForm.author || !candidateForm.proposed_by} className={btn("primary", "lg")}>
+                      {pending.has("addCandidate") ? "저장 중…" : editingCandidateId !== null ? "저장하기" : "등록하기"}
                     </button>
                   </div>
                   {editingCandidateId !== null && (
-                    <button type="button" onClick={() => deleteCandidate(editingCandidateId)} className={btn("danger", "md", "w-full -mt-2")}>
+                    <button type="button" disabled={pending.has("addCandidate")} onClick={() => deleteCandidate(editingCandidateId)} className={btn("danger", "md", "w-full -mt-2")}>
                       <Trash2 className="w-4 h-4" /> 후보에서 지우기
                     </button>
                   )}
@@ -1311,7 +1345,7 @@ export default function AdminDashboard() {
           <div className="space-y-4">
             <PageHeader title="공지" description="멤버들에게 알릴 소식을 올려요." />
             <Card title="새 공지 쓰기">
-              <form onSubmit={addAnn} className="space-y-5">
+              <form onSubmit={(e) => { e.preventDefault(); void run("addAnn", "공지 등록 중", addAnn); }} className="space-y-5">
                 <Field label="제목">
                   <Input value={annForm.title} onChange={(e) => setAnnForm((p) => ({ ...p, title: e.target.value }))} placeholder="어떤 소식인가요?" />
                 </Field>
@@ -1324,7 +1358,7 @@ export default function AdminDashboard() {
                   label="맨 위에 고정"
                   description="고정한 공지는 목록 맨 위에 보여요."
                 />
-                <button type="submit" disabled={!annForm.title.trim()} className={btn("primary", "lg", "w-full")}>공지 올리기</button>
+                <button type="submit" disabled={pending.has("addAnn") || !annForm.title.trim()} className={btn("primary", "lg", "w-full")}>{pending.has("addAnn") ? "등록 중…" : "공지 올리기"}</button>
               </form>
             </Card>
 
@@ -1400,8 +1434,8 @@ export default function AdminDashboard() {
               </button>
             ))}
           </nav>
-          <button type="button" onClick={logout} className={btn("gray", "md", "w-full flex-shrink-0")}>
-            <LogOut className="w-4 h-4" /> 로그아웃
+          <button type="button" disabled={loggingOut} onClick={() => run("logout", "로그아웃 중", logout)} className={btn("gray", "md", "w-full flex-shrink-0")}>
+            <LogOut className="w-4 h-4" /> {loggingOut ? "로그아웃 중…" : "로그아웃"}
           </button>
         </DialogContent>
       </Dialog>
@@ -1742,11 +1776,12 @@ function SourcePicker({
 
 // ── Book picker modal ──
 function BookPickerModal({
-  open, books, selectedBookIds, onSelect, onClose,
+  open, books, selectedBookIds, onSelect, onClose, saveState,
 }: {
   open: boolean;
   books: Book[];
   selectedBookIds: number[];
+  saveState?: SaveState;
   onSelect: (id: number) => void;
   onClose: () => void;
 }) {
@@ -1797,6 +1832,7 @@ function BookPickerModal({
             })
           )}
         </div>
+        {saveState && <SavedIndicator saved={saveState} />}
         <button type="button" onClick={onClose} className={btn("primary", "lg", "w-full")}>
           {selectedBookIds.length > 0 ? `${selectedBookIds.length}권 골랐어요` : "닫기"}
         </button>
@@ -1805,14 +1841,10 @@ function BookPickerModal({
   );
 }
 
-function SavedIndicator({ saved }: { saved: boolean }) {
+function SavedIndicator({ saved }: { saved: SaveState }) {
   return (
-    <span className={cn(
-      "inline-flex items-center gap-1 text-[12px] font-semibold text-pine transition-opacity duration-500",
-      saved ? "opacity-100" : "opacity-0"
-    )}>
-      <CheckCircle2 className="w-3.5 h-3.5" />
-      저장됨
+    <span role="status" className={cn("text-xs font-semibold", saved === "error" ? "text-brick" : "text-pine")}>
+      {{ idle: "", saving: "저장 중…", saved: "저장됨", error: "저장 실패" }[saved]}
     </span>
   );
 }
@@ -1852,57 +1884,39 @@ function MeetingAdminRow({
   onSaveBooks: (bookIds: number[]) => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [currentTitle, setCurrentTitle] = useState(meeting.title);
-  const [currentDate, setCurrentDate] = useState(meeting.date);
-  const [summary, setSummary] = useState("");
-  const [currentAttendees, setCurrentAttendees] = useState<number[]>([]);
-  const [currentBookIds, setCurrentBookIds] = useState<number[]>(meeting.books.map((b) => b.id));
+  const [draftInfo, setDraftInfo] = useState<{ title: string; date: string } | null>(null);
+  const [summary, setSummary] = useState(meeting.summary ?? "");
+  const [draftAttendees, setCurrentAttendees] = useState<number[] | null>(null);
+  const [draftBookIds, setCurrentBookIds] = useState<number[] | null>(null);
   const [bookModalOpen, setBookModalOpen] = useState(false);
 
-  const [infoSaved, setInfoSaved] = useState(false);
-  const [summarySaved, setSummarySaved] = useState(false);
-  const [attendeesSaved, setAttendeesSaved] = useState(false);
-  const [bookSaved, setBookSaved] = useState(false);
+  const [debouncedSaveInfo, infoSaved] = useAutoSave(
+    (title: string, date: string) => onSaveInfo({ title, date }), 800
+  );
+  const [debouncedSaveSummary, summarySaved] = useAutoSave(onSaveSummary, 1000);
+  const [debouncedSaveAttendees, attendeesSaved] = useAutoSave(onSaveAttendees, 800);
+  const [saveBooks, bookSaved] = useAutoSave(onSaveBooks, 0);
 
-  useEffect(() => {
-    const ids = (meeting.attendees ?? []).filter((a) => a.member_id != null).map((a) => a.member_id!);
-    setCurrentAttendees(ids);
-    setCurrentBookIds(meeting.books.map((b) => b.id));
-    setCurrentTitle(meeting.title);
-    setCurrentDate(meeting.date);
-  }, [meeting]);
+  const { title: currentTitle, date: currentDate } = draftInfo ?? meeting;
+  const currentAttendees = draftAttendees ?? (meeting.attendees ?? []).flatMap((a) => a.member_id === null ? [] : [a.member_id]);
+  const currentBookIds = draftBookIds ?? meeting.books.map((b) => b.id);
 
-  const debouncedSaveInfo = useDebouncedCallback(async (title: string, date: string) => {
-    await onSaveInfo({ title, date });
-    setInfoSaved(true);
-    setTimeout(() => setInfoSaved(false), 2000);
-  }, 800);
-
-  const debouncedSaveSummary = useDebouncedCallback(async (val: string) => {
-    await onSaveSummary(val);
-    setSummarySaved(true);
-    setTimeout(() => setSummarySaved(false), 2000);
-  }, 1000);
-
-  const debouncedSaveAttendees = useDebouncedCallback(async (ids: number[]) => {
-    await onSaveAttendees(ids);
-    setAttendeesSaved(true);
-    setTimeout(() => setAttendeesSaved(false), 2000);
-  }, 800);
+  function changeInfo(title: string, date: string) {
+    setDraftInfo({ title, date });
+    debouncedSaveInfo(title, date);
+  }
 
   function handleAttendeesChange(ids: number[]) {
     setCurrentAttendees(ids);
     debouncedSaveAttendees(ids);
   }
 
-  async function handleBookToggle(bookId: number) {
+  function handleBookToggle(bookId: number) {
     const next = currentBookIds.includes(bookId)
       ? currentBookIds.filter((id) => id !== bookId)
       : [...currentBookIds, bookId];
     setCurrentBookIds(next);
-    await onSaveBooks(next);
-    setBookSaved(true);
-    setTimeout(() => setBookSaved(false), 2000);
+    saveBooks(next);
   }
 
   const currentBooks = books.filter((b) => currentBookIds.includes(b.id));
@@ -1932,11 +1946,11 @@ function MeetingAdminRow({
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_200px] gap-2">
             <Input
               value={currentTitle}
-              onChange={(e) => { setCurrentTitle(e.target.value); debouncedSaveInfo(e.target.value, currentDate); }}
+              onChange={(e) => changeInfo(e.target.value, currentDate)}
               placeholder="모임 이름"
               aria-label="모임 이름"
             />
-            <DatePicker value={currentDate} onChange={(v) => { setCurrentDate(v); debouncedSaveInfo(currentTitle, v); }} />
+            <DatePicker value={currentDate} onChange={(v) => changeInfo(currentTitle, v)} />
           </div>
         </Field>
 
@@ -1968,6 +1982,7 @@ function MeetingAdminRow({
       <BookPickerModal
         open={bookModalOpen}
         books={books}
+        saveState={bookSaved}
         selectedBookIds={currentBookIds}
         onSelect={handleBookToggle}
         onClose={() => setBookModalOpen(false)}
@@ -1990,11 +2005,11 @@ function BookAdminRow({
     cover_url: book.cover_url ?? "", description: book.description ?? "",
     category_id: String(book.category_id ?? ""),
   });
-  const [saved, setSaved] = useState(false);
+
 
   const cat = categories.find((c) => c.id === book.category_id);
 
-  const debouncedSave = useDebouncedCallback(async (updates: typeof form) => {
+  const [debouncedSave, saved] = useAutoSave(async (updates: typeof form) => {
     await onSave({
       title: updates.title,
       author: updates.author,
@@ -2002,8 +2017,6 @@ function BookAdminRow({
       description: updates.description || undefined,
       category_id: updates.category_id ? Number(updates.category_id) : null,
     });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
   }, 1000);
 
   function updateForm(patch: Partial<typeof form>) {
@@ -2135,17 +2148,25 @@ function PdfSection({ meetings }: { meetings: Meeting[] }) {
   useEffect(() => {
     if (!selectedMeetingId) { setOrder([]); setSelected(new Set()); return; }
     setLoadingAttendees(true);
-    fetch(`/api/meetings/${selectedMeetingId}`)
+    const controller = new AbortController();
+    fetchChecked(`/api/meetings/${selectedMeetingId}`, { signal: controller.signal })
       .then((r) => r.json())
       .then(({ reviews }) => {
+        if (controller.signal.aborted) return;
         const names = new Set<string>(
           (reviews ?? []).map((r: { author_name: string }) => r.author_name)
         );
         const sorted = [...names].sort();
         setOrder(sorted);
         setSelected(new Set(sorted));
-        setLoadingAttendees(false);
-      });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setOrder([]); setSelected(new Set());
+        toast.error("모임 자료를 불러오지 못했습니다.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadingAttendees(false); });
+    return () => controller.abort();
   }, [selectedMeetingId]);
 
   function toggleAll() {
@@ -2277,7 +2298,7 @@ function PdfSection({ meetings }: { meetings: Meeting[] }) {
               selectedMembers={orderedSelected}
               includeQuestions={includeQuestions}
               randomize={randomize}
-              disabled={false}
+              disabled={loadingAttendees}
             />
           </div>
         </Card>

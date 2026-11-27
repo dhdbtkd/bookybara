@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Tag, Plus } from "lucide-react";
@@ -45,16 +46,21 @@ export default function CategorySelect({ categories, value, onChange, onAddCateg
   }
 
   async function handleAddConfirm() {
-    if (!addName.trim() || !onAddCategory) return;
+    if (saving || !addName.trim() || !onAddCategory) return;
     setSaving(true);
-    const created = await onAddCategory(addName.trim(), addColor);
-    setSaving(false);
-    if (created) {
-      onChange(String(created.id));
-      setAdding(false);
-      setAddName("");
-      setAddColor("#6B7280");
-      setOpen(false);
+    try {
+      const created = await onAddCategory(addName.trim(), addColor);
+      if (created) {
+        onChange(String(created.id));
+        setAdding(false);
+        setAddName("");
+        setAddColor("#6B7280");
+        setOpen(false);
+      }
+    } catch {
+      toast.error("카테고리를 추가하지 못했습니다.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -137,7 +143,7 @@ export default function CategorySelect({ categories, value, onChange, onAddCateg
                 disabled={!addName.trim() || saving}
                 className="h-9 px-3 text-[13px] font-semibold bg-brick text-white rounded-lg cursor-pointer disabled:opacity-40 flex-shrink-0"
               >
-                {saving ? "…" : "추가"}
+                {saving ? "추가 중…" : "추가"}
               </button>
             </div>
           ) : (

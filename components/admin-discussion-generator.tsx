@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, EmptyState, Segmented, Badge, btn, iconBtn, SHEET } from "@/components/admin-ui";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { usePendingActions } from "@/components/use-pending-actions";
+import { fetchChecked } from "@/lib/fetch-checked";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import ConfirmModal from "@/components/confirm-modal";
@@ -126,7 +128,9 @@ function DiscussionCard({
   onSaveQuestions: (id: number, questions: string[]) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
 }) {
-  const [qs, setQs] = useState<string[]>(() => JSON.parse(d.questions));
+  const qs: string[] = JSON.parse(d.questions);
+  const { pending, run } = usePendingActions();
+  const busy = pending.has("card");
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editText, setEditText] = useState("");
   // 네이티브 confirm 은 스타일을 못 입히고 브라우저마다 다르게 뜬다.
@@ -145,14 +149,12 @@ function DiscussionCard({
   async function saveEdit(i: number) {
     if (!editText.trim()) return;
     const next = qs.map((q, idx) => idx === i ? editText.trim() : q);
-    setQs(next);
-    setEditingIdx(null);
     await onSaveQuestions(d.id, next);
+    setEditingIdx(null);
   }
 
   async function deleteQuestion(i: number) {
     const next = qs.filter((_, idx) => idx !== i);
-    setQs(next);
     await onSaveQuestions(d.id, next);
     toast.success("질문이 삭제되었습니다.");
   }
@@ -162,52 +164,54 @@ function DiscussionCard({
       title={d.meetings?.title ?? "—"}
       action={<Badge tone={d.is_public ? "pine" : "gray"}>{d.is_public ? "공개" : "비공개"}</Badge>}
     >
-      <ol className="space-y-1 -mx-2 md:-mx-3">
-        {qs.map((q, i) => (
-          <li key={i} className="group flex gap-3 px-2 md:px-3 py-2.5 rounded-2xl hover:bg-parchment/60">
-            <span className="w-7 h-7 rounded-full bg-brick/10 text-brick text-[13px] font-bold flex items-center justify-center flex-shrink-0 tabular-nums">{i + 1}</span>
-            {editingIdx === i ? (
-              <div className="flex-1 space-y-2">
-                <Textarea
-                  value={editText}
-                  onChange={(e) => setEditText(e.target.value)}
-                  rows={3}
-                  autoFocus
-                  className="resize-none"
-                  aria-label={`${i + 1}번 질문`}
-                />
-                <div className="flex gap-2 justify-end">
-                  <button onClick={cancelEdit} className={btn("gray", "sm")}>취소</button>
-                  <button onClick={() => saveEdit(i)} className={btn("primary", "sm")}>저장</button>
+      <fieldset disabled={busy}>
+        <ol className="space-y-1 -mx-2 md:-mx-3">
+          {qs.map((q, i) => (
+            <li key={i} className="group flex gap-3 px-2 md:px-3 py-2.5 rounded-2xl hover:bg-parchment/60">
+              <span className="w-7 h-7 rounded-full bg-brick/10 text-brick text-[13px] font-bold flex items-center justify-center flex-shrink-0 tabular-nums">{i + 1}</span>
+              {editingIdx === i ? (
+                <div className="flex-1 space-y-2">
+                  <Textarea
+                    value={editText}
+                    onChange={(e) => setEditText(e.target.value)}
+                    rows={3}
+                    autoFocus
+                    className="resize-none"
+                    aria-label={`${i + 1}번 질문`}
+                  />
+                  <div className="flex gap-2 justify-end">
+                    <button onClick={cancelEdit} className={btn("gray", "sm")}>취소</button>
+                    <button onClick={() => run("card", "질문 저장 중", () => saveEdit(i))} className={btn("primary", "sm")}>저장</button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="flex-1 flex items-start justify-between gap-2 min-w-0">
-                <span className="text-[15px] leading-relaxed text-ink pt-0.5">{q}</span>
-                <div className="flex flex-shrink-0 -my-1.5 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
-                  <button onClick={() => startEdit(i)} className={iconBtn("default", "w-9 h-9")} aria-label={`${i + 1}번 질문 수정`}>
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => deleteQuestion(i)} className={iconBtn("danger", "w-9 h-9")} aria-label={`${i + 1}번 질문 삭제`}>
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+              ) : (
+                <div className="flex-1 flex items-start justify-between gap-2 min-w-0">
+                  <span className="text-[15px] leading-relaxed text-ink pt-0.5">{q}</span>
+                  <div className="flex flex-shrink-0 -my-1.5 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
+                    <button onClick={() => startEdit(i)} className={iconBtn("default", "w-9 h-9")} aria-label={`${i + 1}번 질문 수정`}>
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button onClick={() => run("card", "질문 삭제 중", () => deleteQuestion(i))} className={iconBtn("danger", "w-9 h-9")} aria-label={`${i + 1}번 질문 삭제`}>
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-          </li>
-        ))}
-      </ol>
-      {qs.length === 0 && <EmptyState text="질문을 모두 지웠어요." />}
+              )}
+            </li>
+          ))}
+        </ol>
+        {qs.length === 0 && <EmptyState text="질문을 모두 지웠어요." />}
 
-      <div className="grid grid-cols-2 gap-2 mt-5">
-        <button onClick={() => onTogglePublic(d.id, d.is_public)} className={btn("gray", "md")}>
-          {d.is_public ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-          {d.is_public ? "비공개로 돌리기" : "공개하기"}
-        </button>
-        <button onClick={() => setConfirmingDelete(true)} className={btn("danger", "md")}>
-          <Trash2 className="w-4 h-4" /> 전부 삭제
-        </button>
-      </div>
+        <div className="grid grid-cols-2 gap-2 mt-5">
+          <button onClick={() => run("card", "공개 상태 변경 중", () => onTogglePublic(d.id, d.is_public))} className={btn("gray", "md")}>
+            {d.is_public ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            {d.is_public ? "비공개로 돌리기" : "공개하기"}
+          </button>
+          <button onClick={() => setConfirmingDelete(true)} className={btn("danger", "md")}>
+            <Trash2 className="w-4 h-4" /> 전부 삭제
+          </button>
+        </div>
+      </fieldset>
 
       <ConfirmModal
         open={confirmingDelete}
@@ -291,17 +295,25 @@ export default function AdminDiscussionGenerator({
 
   // 모임 변경 → 독후감 로드, 책 초기화
   useEffect(() => {
-    if (!meetingId) { setAllReviews([]); setSelectedIds(new Set()); setSelectedBookId(null); return; }
+    if (!meetingId) { setLoadingReviews(false); setAllReviews([]); setSelectedIds(new Set()); setSelectedBookId(null); return; }
     setLoadingReviews(true);
     setSelectedBookId(null);
-    fetch(`/api/meetings/${meetingId}`)
+    const controller = new AbortController();
+    fetchChecked(`/api/meetings/${meetingId}`, { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
+        if (controller.signal.aborted) return;
         const rv: Review[] = data.reviews ?? [];
         setAllReviews(rv);
         setSelectedIds(new Set(rv.map((r: Review) => r.id)));
       })
-      .finally(() => setLoadingReviews(false));
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setAllReviews([]); setSelectedIds(new Set());
+        toast.error("모임 자료를 불러오지 못했습니다.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadingReviews(false); });
+    return () => controller.abort();
   }, [meetingId]);
 
   // 책 선택 변경 → 해당 책의 독후감만 선택
@@ -336,9 +348,9 @@ export default function AdminDiscussionGenerator({
 
   // 자체 서버를 처음 고르는 순간 한 번만 받아온다.
   useEffect(() => {
-    if (provider !== "claude-oracle" || oracleModels || loadingOracle) return;
+    if (provider !== "claude-oracle" || oracleModels || oracleError || loadingOracle) return;
     loadOracleModels(false);
-  }, [provider, oracleModels, loadingOracle, loadOracleModels]);
+  }, [provider, oracleModels, oracleError, loadingOracle, loadOracleModels]);
 
   // 현재 provider 에서 고를 수 있는 모델. 자체 서버는 받아온 목록이 있으면 그걸 쓴다.
   const modelOptions: ModelInfo[] = useMemo(() => {
@@ -435,42 +447,32 @@ export default function AdminDiscussionGenerator({
   }
 
   async function saveQuestions(id: number, newQuestions: string[]) {
-    const res = await fetch("/api/discussion", {
+    await fetchChecked("/api/discussion", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, questions: newQuestions }),
     });
-    if (res.ok) {
-      // 질문을 전부 지우면 서버가 행째로 지운다. 목록에서도 카드를 뺀다.
-      if (newQuestions.length === 0) setDiscussions((prev) => prev.filter((d) => d.id !== id));
-      else setDiscussions((prev) =>
-        prev.map((d) => d.id === id ? { ...d, questions: JSON.stringify(newQuestions) } : d)
-      );
-    } else {
-      toast.error("저장 실패");
-    }
+    // 질문을 전부 지우면 서버가 행째로 지운다. 목록에서도 카드를 뺀다.
+    if (newQuestions.length === 0) setDiscussions((prev) => prev.filter((d) => d.id !== id));
+    else setDiscussions((prev) =>
+      prev.map((d) => d.id === id ? { ...d, questions: JSON.stringify(newQuestions) } : d)
+    );
   }
 
   async function deleteDiscussion(id: number) {
-    const res = await fetch(`/api/discussion?id=${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setDiscussions((prev) => prev.filter((d) => d.id !== id));
-      toast.success("삭제되었습니다.");
-    } else {
-      toast.error("삭제 실패");
-    }
+    await fetchChecked(`/api/discussion?id=${id}`, { method: "DELETE" });
+    setDiscussions((prev) => prev.filter((d) => d.id !== id));
+    toast.success("삭제되었습니다.");
   }
 
   async function togglePublic(id: number, current: boolean) {
-    const res = await fetch("/api/discussion", {
+    await fetchChecked("/api/discussion", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, is_public: !current }),
     });
-    if (res.ok) {
-      setDiscussions((prev) => prev.map((d) => d.id === id ? { ...d, is_public: !current } : d));
-      toast.success(current ? "비공개로 변경" : "공개로 변경");
-    }
+    setDiscussions((prev) => prev.map((d) => d.id === id ? { ...d, is_public: !current } : d));
+    toast.success(current ? "비공개로 변경" : "공개로 변경");
   }
 
   const promptPreview = buildPromptPreview(selectedMeeting, selectedBook, visibleReviews, selectedIds);

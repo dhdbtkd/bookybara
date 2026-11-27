@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { fetchChecked } from "@/lib/fetch-checked";
+import { useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import { Loader2 } from "lucide-react";
@@ -20,39 +21,53 @@ export default function AdminLogin({ signedInAs }: { signedInAs?: string | null 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const busy = loading || signingOut || googleLoading || refreshing;
   const error = searchParams.get("error");
 
   async function handleGoogle() {
     setGoogleLoading(true);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback?next=/admin` },
-    });
-    if (error) {
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: `${window.location.origin}/auth/callback?next=/admin` },
+      });
+      if (error) throw error;
+    } catch {
       toast.error("구글 로그인을 시작하지 못했습니다.");
       setGoogleLoading(false);
     }
   }
 
   async function handleSignOut() {
-    await fetch("/api/admin/logout", { method: "POST" });
-    router.refresh();
+    if (busy) return;
+    setSigningOut(true);
+    try {
+      await fetchChecked("/api/admin/logout", { method: "POST" });
+      startRefresh(() => router.refresh());
+    } catch {
+      toast.error("로그아웃하지 못했습니다. 다시 시도해주세요.");
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setLoading(true);
-    const res = await fetch("/api/admin/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    if (res.ok) {
-      router.refresh();
-    } else {
-      const { error } = await res.json().catch(() => ({ error: null }));
-      toast.error(error ?? "로그인에 실패했습니다.");
+    try {
+      await fetchChecked("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      startRefresh(() => router.refresh());
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "로그인에 실패했습니다.");
+    } finally {
       setLoading(false);
     }
   }
@@ -78,8 +93,8 @@ export default function AdminLogin({ signedInAs }: { signedInAs?: string | null 
               <p>
                 <span className="font-semibold text-ink">{signedInAs}</span> 계정은 관리자가 아니에요.
               </p>
-              <button onClick={handleSignOut} className="mt-1.5 font-semibold text-brick cursor-pointer tap">
-                다른 계정으로 로그인
+              <button disabled={busy} onClick={handleSignOut} className="mt-1.5 font-semibold text-brick cursor-pointer tap">
+                {signingOut || refreshing ? "계정 전환 중…" : "다른 계정으로 로그인"}
               </button>
             </div>
           )}
@@ -87,7 +102,7 @@ export default function AdminLogin({ signedInAs }: { signedInAs?: string | null 
           <button
             type="button"
             onClick={handleGoogle}
-            disabled={googleLoading}
+            disabled={busy}
             className={btn("gray", "lg", "w-full bg-white ring-1 ring-inset ring-sand hover:bg-parchment text-ink")}
           >
             {googleLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <GoogleMark />}
@@ -105,8 +120,8 @@ export default function AdminLogin({ signedInAs }: { signedInAs?: string | null 
                 aria-label="비밀번호"
                 autoFocus
               />
-              <button type="submit" className={btn("primary", "lg", "w-full")} disabled={loading || !password}>
-                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "로그인"}
+              <button type="submit" className={btn("primary", "lg", "w-full")} disabled={busy || !password}>
+                {loading || refreshing ? "로그인 중…" : "로그인"}
               </button>
             </form>
           ) : (

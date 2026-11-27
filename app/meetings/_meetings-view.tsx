@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
 import { CalendarDays, BookOpen, MapPin } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/navigation-link";
 import MeetingsCalendar from "@/components/meetings-calendar";
 import { motion, AnimatePresence } from "motion/react";
 

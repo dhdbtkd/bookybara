@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import Link from "@/components/navigation-link";
 import { ArrowDown, ArrowUpRight, MapPin, Users, FileText } from "lucide-react";
 import styles from "./home-hero.module.css";
 

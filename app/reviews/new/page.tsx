@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef, useId, Suspense } from "react";
+import { fetchChecked } from "@/lib/fetch-checked";
+import { useEffect, useState, useCallback, useRef, useId, useTransition, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Skeleton from "react-loading-skeleton";
@@ -231,6 +232,7 @@ function AuthorPicker({
 
 function NewReviewForm() {
   const router = useRouter();
+  const [navigating, startNavigation] = useTransition();
   const searchParams = useSearchParams();
   const initMeetingId = searchParams.get("meetingId");
 
@@ -245,6 +247,7 @@ function NewReviewForm() {
   const [content, setContent] = useState("");
   const [charCount, setCharCount] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingAttendees, setLoadingAttendees] = useState(false);
   const [savedIndicator, setSavedIndicator] = useState(false);
@@ -259,8 +262,8 @@ function NewReviewForm() {
   // Initial load: all meetings + all books (fallback)
   useEffect(() => {
     Promise.all([
-      fetch("/api/meetings").then((r) => r.json()),
-      fetch("/api/books").then((r) => r.json()),
+      fetchChecked("/api/meetings").then((r) => r.json()),
+      fetchChecked("/api/books").then((r) => r.json()),
     ]).then(([ms, bs]: [MeetingItem[], Book[]]) => {
       // Sort: upcoming ascending, then past descending
       const today = new Date().toISOString().split("T")[0];
@@ -273,8 +276,9 @@ function NewReviewForm() {
       // Auto-select meeting
       const initId = initMeetingId ?? (upcoming[0] ? String(upcoming[0].id) : past[0] ? String(past[0].id) : "");
       setSelectedMeetingId(initId);
-      setLoading(false);
-    });
+    }).catch(() => {
+      setLoadFailed(true);
+    }).finally(() => setLoading(false));
   }, [initMeetingId]);
 
   // When selected meeting changes → load reviews + auto-select book
@@ -294,12 +298,20 @@ function NewReviewForm() {
       setStep("book");
     }
 
-    fetch(`/api/meetings/${selectedMeetingId}`)
+    const controller = new AbortController();
+    fetchChecked(`/api/meetings/${selectedMeetingId}`, { signal: controller.signal })
       .then((r) => r.json())
       .then(({ reviews }) => {
+        if (controller.signal.aborted) return;
         setSubmittedNames(new Set((reviews ?? []).map((r: { author_name: string }) => r.author_name)));
-        setLoadingAttendees(false);
-      });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setSubmittedNames(new Set());
+        toast.error("모임 자료를 불러오지 못했습니다.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadingAttendees(false); });
+    return () => controller.abort();
   }, [selectedMeetingId, meetings]);
 
   const handleEditorChange = useCallback((text: string) => {
@@ -387,7 +399,7 @@ function NewReviewForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || navigating) return;
     if (!authorName.trim()) { toast.error("작성자를 선택해주세요."); return; }
     if (!selectedBookId) { toast.error("책을 선택해주세요."); return; }
     if (!content.trim()) { toast.error("독후감 내용을 입력해주세요."); return; }
@@ -413,7 +425,7 @@ function NewReviewForm() {
 
       localStorage.removeItem(draftKey(selectedMeetingId, selectedBookId));
       toast.success("독후감이 등록되었습니다!");
-      router.push(selectedMeetingId ? `/meetings/${selectedMeetingId}` : "/reviews");
+      startNavigation(() => router.push(selectedMeetingId ? `/meetings/${selectedMeetingId}` : "/reviews"));
     } catch (error) {
       const description = error instanceof Error && error.message !== "Failed to fetch"
         ? error.message
@@ -429,6 +441,13 @@ function NewReviewForm() {
       setSubmitting(false);
     }
   }
+
+  if (loadFailed) return (
+    <div role="alert" className="py-10 text-center text-sm text-stone-600">
+      자료를 불러오지 못했습니다.{" "}
+      <button type="button" className="underline" onClick={() => window.location.reload()}>다시 불러오기</button>
+    </div>
+  );
 
   if (loading) return <div className="pt-10 text-center text-sm text-neutral-400">불러오는 중...</div>;
 
@@ -646,10 +665,10 @@ function NewReviewForm() {
           <Button
             type="submit"
             form="review-form"
-            disabled={submitting || !authorName || !content.trim() || !selectedBookId}
+            disabled={submitting || navigating || !authorName || !content.trim() || !selectedBookId}
             className="cursor-pointer rounded-xl px-6 bg-[#1C1A17] hover:bg-[#8B3A2A] transition-colors shadow-none"
           >
-            {submitting ? "등록 중..." : "등록하기"}
+            {submitting || navigating ? "등록 중..." : "등록하기"}
           </Button>
         </div>
       </div>

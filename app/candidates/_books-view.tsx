@@ -71,23 +71,28 @@ export default function BooksView({
   const [selectedBook, setSelectedBook] = useState<BookResult | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const searchRevision = useRef(0);
+
   function handleSearchChange(q: string) {
+    const revision = ++searchRevision.current;
     setSearchQuery(q);
     setSelectedBook(null);
     if (searchTimer.current) clearTimeout(searchTimer.current);
-    if (!q.trim()) { setSearchResults([]); return; }
+    if (!q.trim()) { setSearchResults([]); setSearching(false); return; }
+    setSearching(true);
     searchTimer.current = setTimeout(async () => {
-      setSearching(true);
       try {
         const res = await fetch(`/api/search-book?query=${encodeURIComponent(q)}`);
         const data = await res.json();
-        setSearchResults(Array.isArray(data) ? data : []);
-      } catch { setSearchResults([]); }
-      finally { setSearching(false); }
+        if (revision === searchRevision.current) setSearchResults(Array.isArray(data) ? data : []);
+      } catch { if (revision === searchRevision.current) setSearchResults([]); }
+      finally { if (revision === searchRevision.current) setSearching(false); }
     }, 400);
   }
 
   function selectBook(book: BookResult) {
+    ++searchRevision.current;
+    setSearching(false);
     setSelectedBook(book);
     setSearchResults([]);
     setSearchQuery(book.title);
@@ -101,6 +106,8 @@ export default function BooksView({
   }
 
   function resetModal() {
+    ++searchRevision.current;
+    setSearching(false);
     setForm(EMPTY_FORM);
     setSearchQuery("");
     setSearchResults([]);
@@ -112,28 +119,34 @@ export default function BooksView({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     if (!form.title.trim() || !form.author.trim() || !form.proposed_by.trim()) {
       toast.error("제목, 저자, 제안자는 필수입니다.");
       return;
     }
     setSubmitting(true);
-    const res = await fetch("/api/candidates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    if (res.ok) {
-      const created = await res.json();
-      setList((prev) => [created, ...prev]);
-      resetModal();
-      setModalOpen(false);
-      setTab("candidates");
-      toast.success("책이 제안되었습니다!");
-    } else {
-      const { error } = await res.json();
-      toast.error(error ?? "오류가 발생했습니다.");
+    try {
+      const res = await fetch("/api/candidates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (res.ok) {
+        const created = await res.json();
+        setList((prev) => [created, ...prev]);
+        resetModal();
+        setModalOpen(false);
+        setTab("candidates");
+        toast.success("책이 제안되었습니다!");
+      } else {
+        const { error } = await res.json();
+        toast.error(error ?? "오류가 발생했습니다.");
+      }
+    } catch {
+      toast.error("후보를 등록하지 못했습니다.");
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   }
 
   return (
@@ -235,7 +248,7 @@ export default function BooksView({
       )}
 
       {/* ── 제안 모달 ── */}
-      <Dialog open={modalOpen} onOpenChange={(o) => { setModalOpen(o); if (!o) resetModal(); }}>
+      <Dialog open={modalOpen} onOpenChange={(o) => { if (submitting) return; setModalOpen(o); if (!o) resetModal(); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-bold">책 제안하기</DialogTitle>
@@ -350,7 +363,7 @@ export default function BooksView({
               />
             </div>
             <div className="flex gap-2 justify-end pt-1">
-              <Button type="button" variant="outline" onClick={() => setModalOpen(false)} className="cursor-pointer">취소</Button>
+              <Button type="button" disabled={submitting} variant="outline" onClick={() => setModalOpen(false)} className="cursor-pointer">취소</Button>
               <Button type="submit" disabled={submitting} className="cursor-pointer">
                 {submitting ? "등록 중..." : "제안하기"}
               </Button>

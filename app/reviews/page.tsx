@@ -1,8 +1,10 @@
 "use client";
 
+import { fetchChecked } from "@/lib/fetch-checked";
+
 import { useEffect, useState, useMemo } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import Link from "@/components/navigation-link";
+import { useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
 import { BookOpen, BookMarked, Users, PenLine, ChevronRight, MapPin, CalendarDays } from "lucide-react";
@@ -127,7 +129,6 @@ function ReviewCard({ review, showBook }: { review: Review; showBook?: boolean }
 
 // ── BY GATHERING ─────────────────────────────────────────────────
 function GatheringView({ reviews, meetings }: { reviews: Review[]; meetings: MeetingData[] }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const selectedMeetingId = searchParams.get("meeting") ? Number(searchParams.get("meeting")) : null;
   const [activeBookId, setActiveBookId] = useState<number | null>(null); // null = all
@@ -136,14 +137,14 @@ function GatheringView({ reviews, meetings }: { reviews: Review[]; meetings: Mee
     setActiveBookId(null);
     const params = new URLSearchParams(searchParams.toString());
     params.set("meeting", String(id));
-    router.push(`?${params.toString()}`);
+    window.history.pushState(null, "", `?${params.toString()}`);
   }
 
   function goBack() {
     setActiveBookId(null);
     const params = new URLSearchParams(searchParams.toString());
     params.delete("meeting");
-    router.push(`?${params.toString()}`);
+    window.history.pushState(null, "", `?${params.toString()}`);
   }
 
   const reviewsByMeeting = useMemo(() => {
@@ -423,20 +424,19 @@ function GatheringView({ reviews, meetings }: { reviews: Review[]; meetings: Mee
 
 // ── BY BOOK ──────────────────────────────────────────────────────
 function BookView({ reviews, books }: { reviews: Review[]; books: Book[] }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const selectedBookId = searchParams.get("book") ? Number(searchParams.get("book")) : null;
 
   function selectBook(id: number) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("book", String(id));
-    router.push(`?${params.toString()}`);
+    window.history.pushState(null, "", `?${params.toString()}`);
   }
 
   function goBack() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("book");
-    router.push(`?${params.toString()}`);
+    window.history.pushState(null, "", `?${params.toString()}`);
   }
 
   const grouped = useMemo(() => {
@@ -554,20 +554,19 @@ function BookView({ reviews, books }: { reviews: Review[]; books: Book[] }) {
 
 // ── BY MEMBER ────────────────────────────────────────────────────
 function MemberView({ reviews }: { reviews: Review[] }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const selectedMember = searchParams.get("member");
 
   function selectMember(name: string) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("member", name);
-    router.push(`?${params.toString()}`);
+    window.history.pushState(null, "", `?${params.toString()}`);
   }
 
   function goBack() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("member");
-    router.push(`?${params.toString()}`);
+    window.history.pushState(null, "", `?${params.toString()}`);
   }
 
   const grouped = useMemo(() => {
@@ -665,7 +664,6 @@ function EmptyState() {
 import { Suspense } from "react";
 
 function ReviewsInner() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const rawView = searchParams.get("view");
   const view: ViewMode = rawView === "book" || rawView === "member" ? rawView : "gathering";
@@ -673,26 +671,35 @@ function ReviewsInner() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [meetings, setMeetings] = useState<MeetingData[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   function setView(v: ViewMode) {
     const params = new URLSearchParams();
     params.set("view", v);
-    router.push(`?${params.toString()}`, { scroll: false });
+    window.history.pushState(null, "", `?${params.toString()}`);
   }
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/reviews").then((r) => r.json()),
-      fetch("/api/books").then((r) => r.json()),
-      fetch("/api/meetings").then((r) => r.json()),
+      fetchChecked("/api/reviews").then((r) => r.json()),
+      fetchChecked("/api/books").then((r) => r.json()),
+      fetchChecked("/api/meetings").then((r) => r.json()),
     ]).then(([rv, bk, mt]) => {
       setReviews(rv);
       setBooks(bk);
       setMeetings(mt);
-      setLoading(false);
-    });
+    }).catch(() => {
+      setLoadFailed(true);
+    }).finally(() => setLoading(false));
   }, []);
+
+  if (loadFailed) return (
+    <div role="alert" className="py-10 text-center text-sm text-stone-600">
+      자료를 불러오지 못했습니다.{" "}
+      <button type="button" className="underline" onClick={() => window.location.reload()}>다시 불러오기</button>
+    </div>
+  );
 
   return (
     <div className="flex flex-col md:flex-row gap-0 md:gap-10 min-h-[60vh]">

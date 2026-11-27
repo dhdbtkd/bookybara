@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation-link";
 import { BookOpen, Star } from "lucide-react";
 import { motion } from "motion/react";
 

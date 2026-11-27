@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2 } from "lucide-react";
@@ -33,6 +34,8 @@ export default function ConfirmModal({
     setLoading(true);
     try {
       await onConfirm();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "요청을 처리하지 못했습니다.");
     } finally {
       setLoading(false);
     }

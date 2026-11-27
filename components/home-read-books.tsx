@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation-link";
 import { BookOpen } from "lucide-react";
 
 type BookMeeting = { id: number; date: string };

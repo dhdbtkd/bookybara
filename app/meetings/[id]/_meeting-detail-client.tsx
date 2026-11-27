@@ -2,10 +2,12 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { fetchChecked } from "@/lib/fetch-checked";
 import { Button } from "@/components/ui/button";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
-import Link from "next/link";
+import Link from "@/components/navigation-link";
 import { ChevronLeft, Plus, X, PenLine, CalendarDays, MapPin, BookOpen, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PieChart, Pie, Cell } from "recharts";
@@ -114,18 +116,24 @@ export default function MeetingDetailClient({
   }
 
   async function confirmAdd() {
-    if (selected.size === 0) return;
+    if (adding || refreshing || selected.size === 0) return;
     setAdding(true);
     const toAdd = members.filter((m) => selected.has(m.id));
-    await Promise.all(toAdd.map((m) =>
-      fetch(`/api/meetings/${meetingId}/attendees`, {
+    const results = await Promise.allSettled(toAdd.map((m) =>
+      fetchChecked(`/api/meetings/${meetingId}/attendees`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: m.name, member_id: m.id }),
       })
     ));
     setAdding(false);
-    setModalOpen(false);
+    const failed = toAdd.filter((_, index) => results[index].status === "rejected");
+    if (failed.length) {
+      setSelected(new Set(failed.map((m) => m.id)));
+      toast.error(`${failed.length}명의 참석자를 추가하지 못했습니다. 다시 시도해주세요.`);
+    } else {
+      setModalOpen(false);
+    }
     startRefresh(() => router.refresh());
   }
 
@@ -389,10 +397,10 @@ export default function MeetingDetailClient({
             <div className="flex items-center justify-between mb-4">
               <p className="text-[9px] font-bold tracking-[0.22em] uppercase text-neutral-400">참석자</p>
               <button
-                onClick={openModal}
+                disabled={refreshing} onClick={openModal}
                 className="flex items-center gap-1 text-[10px] font-bold tracking-wide text-neutral-400 hover:text-[#1C1A17] transition-colors cursor-pointer uppercase"
               >
-                <Plus className="w-3 h-3" /> 추가
+                <Plus className="w-3 h-3" /> {refreshing ? "반영 중…" : "추가"}
               </button>
             </div>
             {attendees.length === 0 ? (
@@ -457,10 +465,10 @@ export default function MeetingDetailClient({
               <div className="flex items-center justify-between px-5 py-3 border-b border-neutral-100">
                 <p className="text-[9px] font-bold tracking-[0.22em] uppercase text-neutral-400">참석자</p>
                 <button
-                  onClick={openModal}
+                  disabled={refreshing} onClick={openModal}
                   className="flex items-center gap-1 text-[10px] font-bold tracking-wide text-neutral-400 cursor-pointer uppercase"
                 >
-                  <Plus className="w-3 h-3" /> 추가
+                  <Plus className="w-3 h-3" /> {refreshing ? "반영 중…" : "추가"}
                 </button>
               </div>
               <div className="overflow-y-auto px-5 py-3 space-y-2.5">
@@ -522,7 +530,7 @@ export default function MeetingDetailClient({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              onClick={() => setModalOpen(false)}
+              onClick={() => !adding && setModalOpen(false)}
             />
             <motion.div
               className="fixed bottom-0 left-0 right-0 sm:inset-0 z-50 flex sm:items-center sm:justify-center pointer-events-none"
@@ -539,7 +547,7 @@ export default function MeetingDetailClient({
               >
                 <div className="flex items-center justify-between mb-5">
                   <h3 className="font-bold text-[#1C1A17]">참석자 선택</h3>
-                  <button onClick={() => setModalOpen(false)} className="p-1 text-neutral-400 hover:text-neutral-600 cursor-pointer">
+                  <button onClick={() => !adding && setModalOpen(false)} className="p-1 text-neutral-400 hover:text-neutral-600 cursor-pointer">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
@@ -561,7 +569,7 @@ export default function MeetingDetailClient({
                             <motion.button
                               key={m.id}
                               type="button"
-                              disabled={alreadyIn}
+                              disabled={alreadyIn || adding || refreshing}
                               whileHover={alreadyIn ? {} : { scale: 1.04 }}
                               whileTap={alreadyIn ? {} : { scale: 0.96 }}
                               onClick={() => {

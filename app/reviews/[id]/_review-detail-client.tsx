@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useState, useTransition } from "react";
+import Link from "@/components/navigation-link";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
@@ -19,6 +19,7 @@ type Review = {
 
 export default function ReviewDetailClient({ review }: { review: Review }) {
   const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const [editing, setEditing] = useState(false);
   const [authorName, setAuthorName] = useState(review.author_name);
   const [content, setContent] = useState(review.content);
@@ -33,20 +34,25 @@ export default function ReviewDetailClient({ review }: { review: Review }) {
       return;
     }
     setSaving(true);
-    const res = await fetch(`/api/reviews/${review.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ author_name: authorName.trim(), content: content.trim() }),
-    });
-    if (res.ok) {
-      toast.success("수정되었습니다.");
-      setEditing(false);
-      router.refresh();
-    } else {
-      const { error } = await res.json();
-      toast.error(error ?? "오류가 발생했습니다.");
+    try {
+      const res = await fetch(`/api/reviews/${review.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ author_name: authorName.trim(), content: content.trim() }),
+      });
+      if (res.ok) {
+        toast.success("수정되었습니다.");
+        setEditing(false);
+        startRefresh(() => router.refresh());
+      } else {
+        const { error } = await res.json();
+        toast.error(error ?? "오류가 발생했습니다.");
+      }
+    } catch {
+      toast.error("독후감을 저장하지 못했습니다.");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   }
 
   return (
@@ -126,7 +132,7 @@ export default function ReviewDetailClient({ review }: { review: Review }) {
         {editing ? (
           <div className="flex items-center gap-2">
             <button
-              onClick={() => { setEditing(false); setAuthorName(review.author_name); setContent(review.content); }}
+              disabled={saving} onClick={() => { setEditing(false); setAuthorName(review.author_name); setContent(review.content); }}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#D4C5B0] text-sm text-[#9C8E7E] hover:bg-[#F0EAE0] transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />취소
@@ -141,10 +147,10 @@ export default function ReviewDetailClient({ review }: { review: Review }) {
           </div>
         ) : (
           <button
-            onClick={() => setEditing(true)}
+            disabled={refreshing} onClick={() => setEditing(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1A17] text-sm font-medium text-[#F0EAE0] hover:bg-[#8B3A2A] transition-colors cursor-pointer"
           >
-            <Pencil className="w-3.5 h-3.5" />수정
+            <Pencil className="w-3.5 h-3.5" />{refreshing ? "반영 중…" : "수정"}
           </button>
         )}
       </div>

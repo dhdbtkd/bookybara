@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useTransition } from "react";
+import { NavigationStatus } from "@/components/navigation-link";
 import { useRouter } from "next/navigation";
 import {
   format,
@@ -38,6 +39,7 @@ export default function MeetingsCalendar({
     if (!focusMonth) return;
     setMonth(new Date(focusMonth.getFullYear(), focusMonth.getMonth(), 1));
   }, [focusMonth]);
+  const [navigating, startNavigation] = useTransition();
   const router = useRouter();
 
   const meetingMap = new Map<string, { id: number; title: string }>();
@@ -49,6 +51,7 @@ export default function MeetingsCalendar({
 
   return (
     <div>
+      {navigating && <NavigationStatus />}
       {/* Month header */}
       <div className="flex items-center justify-between mb-5">
         <h2 className="text-3xl font-bold text-[#1C1A17]">
@@ -112,8 +115,10 @@ export default function MeetingsCalendar({
                     key={dateStr}
                     onClick={() => {
                       if (!meeting) return;
-                      if (onMeetingClick) onMeetingClick(meeting.id, dateStr);
-                      else router.push(`/meetings/${meeting.id}`);
+                      startNavigation(() => {
+                        if (onMeetingClick) onMeetingClick(meeting.id, dateStr);
+                        else router.push(`/meetings/${meeting.id}`);
+                      });
                     }}
                     className={cn(
                       "min-h-[76px] p-2 border-r border-[#DDD5C8] last:border-r-0 transition-colors relative",

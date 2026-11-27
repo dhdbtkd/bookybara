@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useMemo } from "react";
 import { motion } from "motion/react";
 import { format } from "date-fns";
@@ -15,7 +15,6 @@ const containerVariants = { hidden: {}, show: { transition: { staggerChildren: 0
 const itemVariants = { hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0, transition: { duration: 0.25 } } };
 
 export default function DiscussionClient({ meetings, questions }: { meetings: Meeting[]; questions: Question[] }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const selectedMeetingId = searchParams.get("meeting") ? Number(searchParams.get("meeting")) : null;
 
@@ -37,11 +36,11 @@ export default function DiscussionClient({ meetings, questions }: { meetings: Me
   );
 
   function selectMeeting(id: number) {
-    router.push(`?meeting=${id}`);
+    window.history.pushState(null, "", `?meeting=${id}`);
   }
 
   function goBack() {
-    router.push("?");
+    window.history.pushState(null, "", "?");
   }
 
   // ── 모임 상세 뷰 ──
