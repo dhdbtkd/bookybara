@@ -1,5 +1,6 @@
 "use client";
 
+import { ChipSkeleton, ListSkeleton } from "@/components/content-skeleton";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Sparkles, Eye, EyeOff, ChevronRight, Search, BookOpen, Pencil, Trash2, Check, RefreshCw, ShieldCheck, Loader2 } from "lucide-react";
 import { Icon } from "@iconify/react";
@@ -559,7 +560,7 @@ export default function AdminDiscussionGenerator({
             {!meetingId ? (
               <p className="text-[14px] text-stone-500">모임을 먼저 골라주세요.</p>
             ) : loadingReviews ? (
-              <p className="text-[14px] text-stone-500 inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> 불러오는 중</p>
+              <ChipSkeleton label="참고할 독후감" />
             ) : visibleReviews.length === 0 ? (
               <p className="text-[14px] text-stone-500">
                 {selectedBookId !== null ? "이 책에 쓴 독후감이 없어요." : "이 모임에 독후감이 없어요."} 독후감 없이 만들게요.
@@ -641,64 +642,68 @@ export default function AdminDiscussionGenerator({
                 </p>
               )}
 
-              <div className="space-y-2" role="radiogroup" aria-label="모델">
-                {modelOptions.map((m, i) => {
-                  const reviewsText = visibleReviews.filter((r) => selectedIds.has(r.id)).map((r) => r.content).join(" ");
-                  const cost = estimateCost(reviewsText, m);
-                  const isSelected = model === m.value;
-                  // 확인 결과 거절된 모델은 고르지 못하게 막는다. 고르면 생성이 실패한다.
-                  const blocked = m.available === false;
-                  // 제공자가 바뀌는 지점에만 소제목을 넣는다.
-                  const heading = m.group && m.group !== modelOptions[i - 1]?.group ? m.group : null;
-                  return (
-                    <div key={m.value}>
-                      {heading && <p className="text-[13px] font-semibold text-stone-500 mt-4 mb-2 first:mt-0">{heading}</p>}
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={isSelected}
-                        onClick={() => setModel(m.value)}
-                        disabled={blocked}
-                        title={blocked ? m.reason : undefined}
-                        className={cn(
-                          "w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl text-left tap",
-                          blocked
-                            ? "bg-parchment/60 text-stone-500 cursor-not-allowed"
-                            : isSelected
-                              ? "bg-brick/5 ring-2 ring-inset ring-brick cursor-pointer"
-                              : "bg-parchment hover:bg-sand/50 cursor-pointer"
-                        )}
-                      >
-                        <span className={cn(
-                          "w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center",
-                          isSelected && !blocked ? "bg-brick" : "bg-white ring-1 ring-inset ring-stone-400"
-                        )}>
-                          {isSelected && !blocked && <span className="w-2 h-2 rounded-full bg-white" />}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-[15px] font-semibold text-ink truncate">{m.label}</span>
-                            {m.badge && !blocked && <Badge tone={isSelected ? "brick" : "gray"}>{m.badge}</Badge>}
-                            {m.available === true && <Check className="w-3.5 h-3.5 flex-shrink-0 text-pine" />}
-                            {blocked && <Badge tone="brick">사용 불가</Badge>}
-                          </div>
-                          {PROVIDERS[provider].metered && (
-                            <p className="text-[12px] text-stone-500 tabular-nums mt-0.5">입력 {formatInputPrice(m.inputPrice)}</p>
+              {provider === "claude-oracle" && loadingOracle && !oracleModels ? (
+                <ListSkeleton label="모델 목록" />
+              ) : (
+                <div className="space-y-2" role="radiogroup" aria-label="모델">
+                  {modelOptions.map((m, i) => {
+                    const reviewsText = visibleReviews.filter((r) => selectedIds.has(r.id)).map((r) => r.content).join(" ");
+                    const cost = estimateCost(reviewsText, m);
+                    const isSelected = model === m.value;
+                    // 확인 결과 거절된 모델은 고르지 못하게 막는다. 고르면 생성이 실패한다.
+                    const blocked = m.available === false;
+                    // 제공자가 바뀌는 지점에만 소제목을 넣는다.
+                    const heading = m.group && m.group !== modelOptions[i - 1]?.group ? m.group : null;
+                    return (
+                      <div key={m.value}>
+                        {heading && <p className="text-[13px] font-semibold text-stone-500 mt-4 mb-2 first:mt-0">{heading}</p>}
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          onClick={() => setModel(m.value)}
+                          disabled={blocked}
+                          title={blocked ? m.reason : undefined}
+                          className={cn(
+                            "w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl text-left tap",
+                            blocked
+                              ? "bg-parchment/60 text-stone-500 cursor-not-allowed"
+                              : isSelected
+                                ? "bg-brick/5 ring-2 ring-inset ring-brick cursor-pointer"
+                                : "bg-parchment hover:bg-sand/50 cursor-pointer"
                           )}
-                        </div>
-                        <div className="text-right flex-shrink-0">
-                          <p className="text-[11px] text-stone-500">예상 비용</p>
-                          <p className={cn("text-[14px] font-bold tabular-nums", isSelected ? "text-brick" : "text-ink")}>
-                            {PROVIDERS[provider].metered
-                              ? (reviewsText.length > 0 ? `≈ ${formatCost(cost)}` : "–")
-                              : "없음"}
-                          </p>
-                        </div>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+                        >
+                          <span className={cn(
+                            "w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center",
+                            isSelected && !blocked ? "bg-brick" : "bg-white ring-1 ring-inset ring-stone-400"
+                          )}>
+                            {isSelected && !blocked && <span className="w-2 h-2 rounded-full bg-white" />}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[15px] font-semibold text-ink truncate">{m.label}</span>
+                              {m.badge && !blocked && <Badge tone={isSelected ? "brick" : "gray"}>{m.badge}</Badge>}
+                              {m.available === true && <Check className="w-3.5 h-3.5 flex-shrink-0 text-pine" />}
+                              {blocked && <Badge tone="brick">사용 불가</Badge>}
+                            </div>
+                            {PROVIDERS[provider].metered && (
+                              <p className="text-[12px] text-stone-500 tabular-nums mt-0.5">입력 {formatInputPrice(m.inputPrice)}</p>
+                            )}
+                          </div>
+                          <div className="text-right flex-shrink-0">
+                            <p className="text-[11px] text-stone-500">예상 비용</p>
+                            <p className={cn("text-[14px] font-bold tabular-nums", isSelected ? "text-brick" : "text-ink")}>
+                              {PROVIDERS[provider].metered
+                                ? (reviewsText.length > 0 ? `≈ ${formatCost(cost)}` : "–")
+                                : "없음"}
+                            </p>
+                          </div>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               <p className="text-[13px] text-stone-500">
                 API 키는 서버 환경변수({PROVIDERS[provider].env})에서 읽어요.

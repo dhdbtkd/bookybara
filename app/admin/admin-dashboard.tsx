@@ -1,5 +1,6 @@
 "use client";
 
+import { Bone, ChipSkeleton, ListSkeleton, LoadingRegion, SearchSkeleton, TextBones } from "@/components/content-skeleton";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
@@ -773,6 +774,7 @@ export default function AdminDashboard() {
               action={<button type="button" onClick={() => handleSetActive("candidates")} className={btn("gray", "sm")}>보기</button>}
             >
               {(() => {
+                if (loading) return <LoadingRegion label="후보 도서 현황"><TextBones /></LoadingRegion>;
                 const rows = [
                   { label: "선정", status: "selected", bar: "bg-pine", dot: "bg-pine" },
                   { label: "대기", status: "pending", bar: "bg-stone-400", dot: "bg-stone-400" },
@@ -845,14 +847,14 @@ export default function AdminDashboard() {
                   </Field>
                 </div>
                 <Field label="읽는 책" hint="선택">
-                  <BookChips
+                  {loading ? <ChipSkeleton label="모임 도서" /> : <BookChips
                     books={selectedNewMeetingBooks}
                     onRemove={(id) => setMeetingForm((p) => ({ ...p, book_ids: p.book_ids.filter((x) => x !== id) }))}
                     onOpen={() => setNewMeetingBookModalOpen(true)}
-                  />
+                  />}
                 </Field>
                 <Field label="참석자" hint="선택">
-                  <MemberMultiSelect members={members} selected={meetingAttendees} onChange={setMeetingAttendees} />
+                  {loading ? <ChipSkeleton label="멤버" /> : <MemberMultiSelect members={members} selected={meetingAttendees} onChange={setMeetingAttendees} />}
                 </Field>
                 <button type="submit" disabled={pending.has("addMeeting") || !meetingForm.title.trim() || !meetingForm.date} className={btn("primary", "lg", "w-full")}>
                   {pending.has("addMeeting") ? "등록 중…" : "모임 만들기"}
@@ -860,8 +862,8 @@ export default function AdminDashboard() {
               </form>
             </Card>
 
-            <Card title={<>모임 <span className="text-brick tabular-nums">{meetings.length}</span></>}>
-              {meetings.length === 0 ? (
+            <Card title={<>모임 <span className="text-brick tabular-nums">{loading ? <Skeleton width={18} /> : meetings.length}</span></>}>
+              {loading ? <ListSkeleton label="모임" /> : meetings.length === 0 ? (
                 <EmptyState icon={<CalendarDays className="w-6 h-6" />} text="아직 만든 모임이 없어요." />
               ) : (
                 <div className="-mx-2 md:-mx-3 space-y-1">
@@ -903,7 +905,7 @@ export default function AdminDashboard() {
               }
             />
 
-            <Card title={<>도서 <span className="text-brick tabular-nums">{books.length}</span></>}>
+            <Card title={<>도서 <span className="text-brick tabular-nums">{loading ? <Skeleton width={18} /> : books.length}</span></>}>
               {loading ? (
                 <div className="space-y-4">
                   {Array.from({ length: 4 }).map((_, i) => (
@@ -977,7 +979,7 @@ export default function AdminDashboard() {
                       )}
                     </div>
                   ))}
-                  {categories.length === 0 && <EmptyState text="아직 카테고리가 없어요." />}
+                  {loading ? <ListSkeleton label="카테고리" /> : categories.length === 0 && <EmptyState text="아직 카테고리가 없어요." />}
                 </div>
               </DialogContent>
             </Dialog>
@@ -1033,7 +1035,7 @@ export default function AdminDashboard() {
                       <Textarea value={bookForm.description} onChange={(e) => setBookForm((p) => ({ ...p, description: e.target.value }))} rows={4} className="resize-none" />
                     </Field>
                     <Field label="카테고리">
-                      <CategorySelect
+                      {loading ? <ChipSkeleton label="카테고리" /> : <CategorySelect
                         categories={categories}
                         value={bookForm.category_id}
                         onChange={(v) => setBookForm((p) => ({ ...p, category_id: v }))}
@@ -1043,7 +1045,7 @@ export default function AdminDashboard() {
                           await loadAll();
                           return created;
                         }}
-                      />
+                      />}
                     </Field>
                   </div>
                   <div className="flex-shrink-0 grid grid-cols-[1fr_2fr] gap-2">
@@ -1069,8 +1071,8 @@ export default function AdminDashboard() {
               </form>
             </Card>
 
-            <Card title={<>멤버 <span className="text-brick tabular-nums">{members.length}</span></>}>
-              {members.length > 0 ? (
+            <Card title={<>멤버 <span className="text-brick tabular-nums">{loading ? <Skeleton width={18} /> : members.length}</span></>}>
+              {loading ? <ListSkeleton label="멤버" /> : members.length > 0 ? (
                 <div className="-mx-2 md:-mx-3">
                   {members.map((m) => (
                     <div key={m.id} className="flex items-center gap-3.5 px-2 md:px-3 py-2.5 rounded-2xl hover:bg-parchment/60">
@@ -1106,7 +1108,7 @@ export default function AdminDashboard() {
               onChange={setCandidateFilter}
               className="bg-white"
               options={[
-                { value: "all", label: `전체 ${candidates.length}` },
+                { value: "all", label: loading ? "전체" : `전체 ${candidates.length}` },
                 { value: "pending", label: "대기" },
                 { value: "selected", label: "선정" },
                 { value: "rejected", label: "탈락" },
@@ -1114,6 +1116,7 @@ export default function AdminDashboard() {
             />
 
             {(() => {
+              if (loading) return <Card><ListSkeleton label="도서 후보" /></Card>;
               const list = candidateFilter === "all" ? candidates : candidates.filter((c) => c.status === candidateFilter);
               if (list.length === 0) {
                 return <Card><EmptyState icon={<BookMarked className="w-6 h-6" />} text={candidates.length === 0 ? "아직 추천받은 책이 없어요." : "이 상태인 후보가 없어요."} /></Card>;
@@ -1279,7 +1282,7 @@ export default function AdminDashboard() {
                 ]}
               />
 
-              {reviews.length === 0 ? (
+              {loading ? <ListSkeleton label="독후감" /> : reviews.length === 0 ? (
                 <Card><EmptyState icon={<FileText className="w-6 h-6" />} text="아직 제출된 독후감이 없어요." /></Card>
               ) : (
                 <>
@@ -1362,8 +1365,8 @@ export default function AdminDashboard() {
               </form>
             </Card>
 
-            <Card title={<>공지 <span className="text-brick tabular-nums">{announcements.length}</span></>}>
-              {announcements.length > 0 ? (
+            <Card title={<>공지 <span className="text-brick tabular-nums">{loading ? <Skeleton width={18} /> : announcements.length}</span></>}>
+              {loading ? <ListSkeleton label="공지" /> : announcements.length > 0 ? (
                 <div className="-mx-2 md:-mx-3">
                   {announcements.map((a) => (
                     <div key={a.id} className="flex items-start gap-3 px-2 md:px-3 py-3.5 rounded-2xl hover:bg-parchment/60">
@@ -1389,12 +1392,12 @@ export default function AdminDashboard() {
         {active === "discussion" && (
           <div className="space-y-4">
             <PageHeader title="토론 질문 AI" description="모임과 독후감을 고르면 AI가 토론 질문을 만들어줘요." />
-            <AdminDiscussionGenerator meetings={meetings as any} discussions={discussions as any} />
+            {loading ? <ListSkeleton label="토론 자료" /> : <AdminDiscussionGenerator meetings={meetings as any} discussions={discussions as any} />}
           </div>
         )}
 
         {/* ── PDF ── */}
-        {active === "pdf" && <PdfSection meetings={meetings} />}
+        {active === "pdf" && (loading ? <ListSkeleton label="PDF 모임 목록" /> : <PdfSection meetings={meetings} />)}
         </div>
       </main>
 
@@ -1641,9 +1644,7 @@ function BookSearchField({
         {open && (searching || results.length > 0) && (
           <div className="absolute z-50 w-full mt-2 bg-white rounded-2xl shadow-[0_12px_40px_-8px_rgba(28,26,23,0.25)] overflow-hidden">
             {searching ? (
-              <div className="flex items-center justify-center gap-2 py-6 text-[14px] text-stone-500">
-                <Loader2 className="w-4 h-4 animate-spin" /> 찾는 중
-              </div>
+              <SearchSkeleton />
             ) : (
               <ul className="max-h-72 overflow-y-auto p-1.5">
                 {results.map((b, i) => (
@@ -1668,10 +1669,12 @@ function BookSearchField({
 
 function SourceLoading() {
   return (
-    <div className="rounded-2xl bg-parchment px-4 py-3.5 text-[14px] text-stone-600 flex items-center gap-2.5">
-      <Loader2 className="w-4 h-4 animate-spin text-stone-500" />
-      교보·네이버·Google Books에서 정보를 가져오고 있어요
-    </div>
+    <LoadingRegion label="도서 표지와 소개" className="space-y-3 rounded-2xl bg-parchment p-4">
+      <div className="flex gap-3">
+        {[0, 1, 2].map(i => <Bone key={i} className="h-20 w-14" />)}
+      </div>
+      <TextBones />
+    </LoadingRegion>
   );
 }
 

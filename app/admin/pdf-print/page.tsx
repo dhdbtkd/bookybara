@@ -1,3 +1,4 @@
+import Loading from "./loading";
 import { createClient } from "@/utils/supabase/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -49,7 +50,7 @@ export default async function PdfPrintPage({
   };
 
   return (
-    <Suspense>
+    <Suspense fallback={<Loading />}>
       <PrintClient
         meeting={meeting as any}
         reviews={(reviewsRes.data ?? []) as any}

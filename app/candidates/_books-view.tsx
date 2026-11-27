@@ -1,9 +1,10 @@
 "use client";
 
+import { SearchSkeleton } from "@/components/content-skeleton";
 import { useState, useRef, useEffect } from "react";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
-import { BookOpen, Plus, ChevronDown, ChevronUp, Search, Loader2, X } from "lucide-react";
+import { BookOpen, Plus, ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -268,9 +269,6 @@ export default function BooksView({
                   className="pr-8"
                   autoComplete="off"
                 />
-                {searching && (
-                  <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 animate-spin text-neutral-400" />
-                )}
                 {searchQuery && !searching && (
                   <button type="button" onClick={() => { setSearchQuery(""); setSearchResults([]); setSelectedBook(null); }}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 cursor-pointer">
@@ -280,7 +278,7 @@ export default function BooksView({
               </div>
 
               {/* 검색 결과 드롭다운 */}
-              {searchResults.length > 0 && (
+              {searching ? <SearchSkeleton /> : searchResults.length > 0 && (
                 <div className="border border-neutral-200 rounded-xl overflow-hidden shadow-lg bg-white max-h-72 overflow-y-auto">
                   {searchResults.map((book, i) => (
                     <button

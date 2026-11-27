@@ -389,3 +389,12 @@
     scroll-behavior: auto !important;
   }
 }
+
+
+@layer base {
+  /* Keep the cover silhouette visible until the browser paints the image. */
+  img.object-cover {
+    background-color: #e8ddd0;
+    background-image: linear-gradient(110deg, transparent 25%, #f2eae0 48%, transparent 70%);
+  }
+}

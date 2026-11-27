@@ -1,5 +1,7 @@
 "use client";
 
+import { BookGridBones, LoadingRegion, RowBones } from "@/components/content-skeleton";
+import Loading from "./loading";
 import { fetchChecked } from "@/lib/fetch-checked";
 
 import { useEffect, useState, useMemo } from "react";
@@ -791,11 +793,9 @@ function ReviewsInner() {
         </div>
 
         {loading ? (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="py-16 text-center">
-            <p className="text-[#9C8E7E] text-lg animate-pulse">
-              불러오는 중...
-            </p>
-          </motion.div>
+          <LoadingRegion label="독후감 목록">
+            {view === "book" ? <BookGridBones className="grid-cols-2 gap-6 md:grid-cols-3" /> : <RowBones />}
+          </LoadingRegion>
         ) : (
           <AnimatePresence mode="wait">
             <motion.div key={view} variants={pageVariants} initial="hidden" animate="show" exit="exit">
@@ -812,7 +812,7 @@ function ReviewsInner() {
 
 export default function ReviewsPage() {
   return (
-    <Suspense>
+    <Suspense fallback={<Loading />}>
       <ReviewsInner />
     </Suspense>
   );

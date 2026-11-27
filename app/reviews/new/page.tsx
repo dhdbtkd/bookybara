@@ -1,11 +1,11 @@
 "use client";
 
+import { ChipSkeleton, EditorSkeleton } from "@/components/content-skeleton";
+import Loading from "./loading";
 import { fetchChecked } from "@/lib/fetch-checked";
 import { useEffect, useState, useCallback, useRef, useId, useTransition, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
-import Skeleton from "react-loading-skeleton";
-import "react-loading-skeleton/dist/skeleton.css";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -27,7 +27,7 @@ function draftKey(meetingId: string, bookId: string) {
   return `reading_club_draft_${meetingId}_${bookId}`;
 }
 
-const ReviewEditor = dynamic(() => import("./_review-editor"), { ssr: false });
+const ReviewEditor = dynamic(() => import("./_review-editor"), { ssr: false, loading: EditorSkeleton });
 
 type Book = { id: number; title: string; author: string; cover_url: string | null; cover_url_hires: string | null };
 type Attendee = { id: number; name: string };
@@ -182,15 +182,7 @@ function AuthorPicker({
   onCustom: () => void;
   onBackToList: () => void;
 }) {
-  if (loading) {
-    return (
-      <div className="flex flex-wrap gap-2">
-        {[80, 60, 72, 56].map((w) => (
-          <Skeleton key={w} width={w} height={32} borderRadius={9999} />
-        ))}
-      </div>
-    );
-  }
+  if (loading) return <ChipSkeleton label="참석자" />;
 
   const available = attendees.filter((a) => !submittedNames.has(a.name));
 
@@ -449,7 +441,7 @@ function NewReviewForm() {
     </div>
   );
 
-  if (loading) return <div className="pt-10 text-center text-sm text-neutral-400">불러오는 중...</div>;
+  if (loading) return <Loading />;
 
   // ── 임시저장 복원 모달 (step에 무관하게 표시) ──
   const restoreDraftModal = restoreDraft && (
@@ -678,7 +670,7 @@ function NewReviewForm() {
 
 export default function NewReviewPage() {
   return (
-    <Suspense>
+    <Suspense fallback={<Loading />}>
       <NewReviewForm />
     </Suspense>
   );

@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/components/content-skeleton";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -43,7 +44,7 @@ export default async function DiscussionPage() {
           <h1 className="text-[#1C1A17] text-lg mb-0.5">토론 질문</h1>
           <p className="text-sm text-[#9C8E7E]">AI가 생성한 모임별 토론 질문입니다.</p>
         </div>
-        <Suspense>
+        <Suspense fallback={<ListSkeleton label="토론 질문" />}>
           <DiscussionClient meetings={meetings} questions={(questions ?? []) as any} />
         </Suspense>
       </div>
